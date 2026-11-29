@@ -44,9 +44,12 @@
   scrollbar-width: none;
 }
 .board-area::-webkit-scrollbar { width: 0; height: 0; display: none; }
-.served-toast { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 7px; max-width: calc(100% - 20px); margin: 0; padding: 7px 14px; font-size: 12px; opacity: 1; transition: opacity .3s ease; }
-.served-spacer { flex: none; }
-.game-panel:has(.served-toast) .board-area { align-items: safe center; justify-content: safe center; }
+.served-slot { flex: none; height: 44px; display: flex; align-items: center; justify-content: center; min-width: 0; }
+.served-slot { width: 100%; }
+.game-panel { min-height: 0; }
+.game-panel .bottom-area { flex: none; }
+.served-toast { position: static; transform: none; z-index: 20; display: flex; align-items: center; gap: 7px; max-width: 100%; margin: 0; padding: 7px 14px; font-size: 12px; opacity: 1; transition: opacity .3s ease; }
+.game-panel .board-area { align-items: safe center; justify-content: safe center; }
 .served-toast.toast-fading { opacity: 0; }
 .served-icon { --scoop-size: 28px; position: relative; display: inline-block; flex: none; width: 28px; height: 22px; }
 .served-icon .scoop { top: 0; bottom: auto; }
@@ -115,7 +118,6 @@
   left: -18%;
   width: 170%;
   height: calc(var(--scoop-size) * .55);
-  z-index: 4;
   pointer-events: none;
   animation: scooper-pickup .32s cubic-bezier(.2,.75,.25,1) both;
   will-change: transform, opacity;
@@ -186,6 +188,7 @@
 }
 @media (max-height: 650px) { .awning { height: 29px; }.shop-sign { top: 13%; }.board-area { margin-top: 4px; }.menu-actions { margin-top: 10px; gap: 6px; }.menu-actions .menu-play { margin: 0; }.menu-new-game { min-height: 38px; }.menu-how { margin-top: 10px; } }
 @media (max-height: 450px) and (orientation: landscape) { .move-hints-toggle { position: absolute; right: 18px; bottom: 8px; min-height: 38px; } .game-panel { position: relative; } }
+@media (max-height: 550px) and (orientation: portrait) { .game-panel .hint { display: none; } .game-panel .controls { margin: 2px 0 6px; } .game-panel .move-hints-toggle { min-height: 34px; } }
 @media (prefers-reduced-motion: reduce) {
   .cone-art .lifted { animation: none; transform: translateY(calc(var(--scoop-size) * -.12)); }
   .scooper-holder { animation: none; transform: translateY(calc(var(--scoop-size) * -.12)); }

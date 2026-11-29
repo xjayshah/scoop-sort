@@ -390,39 +390,13 @@ try {
   assert.ok(emptyRim.y < emptyWaffle.y && emptyRim.y + emptyRim.height > emptyWaffle.y, 'empty opening must meet the waffle')
   await page.screenshot({ path: join(tmpdir(), 'scoop-sort-empty-cone.png') })
   await page.locator('[data-cone="0"]').click()
+  const winningStart = Date.now()
   await page.locator('[data-cone="1"]').click()
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).moves === 1)
   assert.equal(await page.locator('[data-cone="1"] .cherry').count(), 0, 'cherry must not appear while scoops are in flight')
-  await page.waitForFunction(() => document.querySelectorAll('[data-cone="1"] .scoop[style*="visibility: hidden"]').length === 0)
-  assert.equal(await page.locator('[data-cone="1"] .cherry').count(), 0, 'cherry must wait for the final landing, not only for scoop reveal')
-  await page.locator('.served-toast').waitFor()
-  assert.equal(await page.locator('.served-toast .flavor-0').count(), 1, 'served message should show the matching scoop')
-  assert.match(await page.locator('.served-toast').innerText(), /Strawberry served!/)
-  assert.equal(await page.locator('[data-cone="1"] .cherry').count(), 0, 'cherry must wait until the serving splash has ended')
-  assert.ok(await page.locator('.particle-canvas').evaluate(canvas => { const context = canvas.getContext('2d'); const data = context.getImageData(0, 0, canvas.width, canvas.height).data; for (let i = 3; i < data.length; i += 4) if (data[i]) return true; return false }), 'serving splash should still be visible before the cherry')
-  assert.equal(await page.locator('.modal').count(), 0, 'win screen must wait for the served message')
-  assert.equal((await page.evaluate(() => window.__oscillatorStarts)).length, 2, 'win jingle must not start during the served message')
-  const toastBounds = await page.evaluate(() => {
-    const toast = document.querySelector('.served-toast').getBoundingClientRect()
-    const cones = [...document.querySelectorAll('[data-cone]')].map(cone => cone.getBoundingClientRect())
-    return { bottom: toast.bottom, boardTop: Math.min(...cones.map(cone => cone.top)) }
-  })
-  assert.ok(toastBounds.bottom <= toastBounds.boardTop, 'served toast must not cover the board')
-  for (const viewport of [{ width: 320, height: 568 }, { width: 768, height: 1024 }, { width: 1024, height: 768 }]) {
-    await page.setViewportSize(viewport)
-    await page.waitForTimeout(100)
-    const bounds = await page.evaluate(() => { const toast = document.querySelector('.served-toast').getBoundingClientRect(); const cones = [...document.querySelectorAll('[data-cone]')].map(cone => cone.getBoundingClientRect()); return { bottom: toast.bottom, boardTop: Math.min(...cones.map(cone => cone.top)), left: toast.left, right: toast.right } })
-    assert.ok(bounds.bottom <= bounds.boardTop && bounds.left >= 0 && bounds.right <= viewport.width, `toast must remain above the board at ${viewport.width}x${viewport.height}: ${JSON.stringify(bounds)}`)
-  }
-  await page.setViewportSize({ width: 390, height: 844 })
-  await page.locator('[data-cone="1"] .cherry').waitFor()
-  await page.locator('.served-toast.toast-fading').waitFor()
-  assert.equal(await page.locator('.modal').count(), 0, 'win screen must wait for the fade to finish')
-  const fadeDuration = await page.locator('.served-toast').evaluate(el => getComputedStyle(el).transitionDuration)
-  assert.match(fadeDuration, /0\.3s/, 'served message should fade before the win screen')
   await page.getByRole('heading', { name: 'Level 1 cleared!' }).waitFor()
-  assert.equal(await page.locator('[data-cone="1"] .cherry').count(), 1, 'cherry should appear after landing')
-  assert.equal(await page.locator('.served-toast').count(), 0, 'served message must be gone before the win screen')
+  assert.ok(Date.now() - winningStart < 2000, 'win screen should appear immediately after landing')
+  assert.equal(await page.locator('[data-cone="1"] .cherry').count(), 1, 'cherry should appear on landing without waiting for the splash')
   const sounds = await page.evaluate(() => window.__oscillatorStarts)
   const chimeTimes = sounds.slice(0, 2)
   assert.equal(chimeTimes.length, 2, 'cone-completion chime should still use two synthesized notes')
@@ -445,24 +419,12 @@ try {
   assert.equal(await page.locator('[data-cone]').count(), 5)
   assert.match(await page.locator('.difficulty').innerText(), /Sunny/, 'early levels should stay easy')
 
-  // Undo while the final toast is visible must cancel its deferred win screen and jingle.
-  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), fixture)
-  await page.reload(); await page.getByRole('button', { name: 'Continue' }).click()
-  await page.locator('[data-cone="0"]').click(); await page.locator('[data-cone="1"]').click()
-  await page.locator('.served-toast').waitFor()
-  const notesBeforeUndo = await page.evaluate(() => window.__oscillatorStarts.length)
-  await page.getByRole('button', { name: 'Undo' }).click()
-  await page.waitForTimeout(2600)
-  assert.equal(await page.locator('.served-toast, .modal, [data-cone="1"] .cherry').count(), 0, 'undo must cancel pending toast, cherry, and win overlay')
-  assert.equal(await page.evaluate(() => window.__oscillatorStarts.length), notesBeforeUndo, 'undo must cancel the pending win jingle')
-  assert.deepEqual((await readSave()).board, split)
   await page.getByRole('button', { name: 'Main Menu' }).click()
   const levelTwoFixtureBoard = generateLevel(1).board
   await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, level: 2, board: levelTwoFixtureBoard, initialBoard: levelTwoFixtureBoard })
   await page.reload(); await page.getByRole('button', { name: 'Continue' }).click()
 
-  // Rapidly finishing two different cones should keep both cherries hidden until
-  // their own splash finishes and leave the newest flavour in the message.
+  // Rapidly finishing two different cones should show the win without an extra delay.
   const doubleBoard = [[0], [0, 0, 0], [1], [1, 1, 1], [2, 2, 2, 2]]
   await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, board: doubleBoard, initialBoard: doubleBoard })
   await page.reload(); await page.getByRole('button', { name: 'Continue' }).click()
@@ -471,19 +433,8 @@ try {
   await page.locator('[data-cone="2"]').click(); await page.locator('[data-cone="3"]').click()
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).moves === 2)
   assert.equal(await page.locator('[data-cone="3"] .cherry').count(), 0)
-  await page.getByText('Blueberry served!').waitFor()
-  assert.equal(await page.locator('.served-toast .flavor-1').count(), 1)
-  await page.setViewportSize({ width: 320, height: 568 }); await page.waitForTimeout(150)
-  const denseToast = await page.evaluate(() => {
-    const toast = document.querySelector('.served-toast').getBoundingClientRect()
-    const visible = [...document.querySelectorAll('[data-cone] .scoop-shape, [data-cone] .waffle')].map(el => el.getBoundingClientRect())
-    return { toastBottom: toast.bottom, artTop: Math.min(...visible.map(rect => rect.top)) }
-  })
-  assert.ok(denseToast.toastBottom <= denseToast.artTop, `toast must not cover a dense board: ${JSON.stringify(denseToast)}`)
-  await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(100)
-  await page.locator('[data-cone="1"] .cherry').waitFor()
-  await page.locator('[data-cone="3"] .cherry').waitFor()
   await page.getByRole('heading', { name: 'Level 1 cleared!' }).waitFor()
+  assert.equal(await page.locator('[data-cone="1"] .cherry, [data-cone="3"] .cherry').count(), 2)
   await page.getByRole('dialog').getByRole('button', { name: 'Main Menu' }).click()
   await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, level: 2, board: levelTwoFixtureBoard, initialBoard: levelTwoFixtureBoard })
   await page.reload(); await page.getByRole('button', { name: 'Continue' }).click()
@@ -508,9 +459,39 @@ try {
       const toast = document.querySelector('.served-toast').getBoundingClientRect()
       const board = document.querySelector('.board-area').getBoundingClientRect()
       const art = [...document.querySelectorAll('[data-cone] .scoop-shape, [data-cone] .waffle')].map(el => el.getBoundingClientRect()).filter(rect => rect.bottom > board.top && rect.top < board.bottom)
-      return { toastBottom: toast.bottom, artTop: Math.min(...art.map(rect => rect.top)), boardTop: board.top }
+      const controls = document.querySelector('.controls').getBoundingClientRect()
+      return { toastBottom: toast.bottom, artTop: Math.min(...art.map(rect => rect.top)), boardTop: board.top, controlsBottom: controls.bottom }
     })
     assert.ok(layout.toastBottom <= Math.max(layout.boardTop, layout.artTop), `dense iPad toast must not cover visible ice cream: ${JSON.stringify(layout)}`)
+    assert.ok(layout.controlsBottom <= viewport.height, 'controls must remain on screen while the served message is visible')
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'Main Menu' }).click()
+  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, level: 2, board: levelTwoFixtureBoard, initialBoard: levelTwoFixtureBoard })
+  await page.reload(); await page.getByRole('button', { name: 'Continue' }).click()
+
+  // The reserved message slot must keep board and controls stationary during a non-winning serve.
+  const partialBoard = [[0], [0, 0, 0], [1, 2], [1, 2], [1, 1, 2, 2]]
+  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, board: partialBoard, initialBoard: partialBoard })
+  await page.reload(); await page.getByRole('button', { name: 'Continue' }).click()
+  for (const viewport of [{ width: 320, height: 480 }, { width: 320, height: 568 }, { width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1024, height: 768 }]) {
+    await page.setViewportSize(viewport); await page.waitForTimeout(150)
+    const before = await page.evaluate(() => { const board = document.querySelector('.board-area').getBoundingClientRect(), controls = document.querySelector('.controls').getBoundingClientRect(); return { boardTop: board.top, boardHeight: board.height, controlsTop: controls.top, controlsBottom: controls.bottom } })
+    await page.locator('[data-cone="2"]').click(); await page.waitForTimeout(350)
+    const stacking = await page.locator('[data-cone="2"]').evaluate(cone => { const scoops = [...cone.querySelectorAll('.scoop')]; return { lower: Number(getComputedStyle(scoops[0]).zIndex), scooper: Number(getComputedStyle(cone.querySelector('.scooper-holder')).zIndex), selected: Number(getComputedStyle(scoops[1]).zIndex) } })
+    assert.ok(stacking.lower < stacking.scooper && stacking.scooper < stacking.selected, `scooper must be in front of lower scoops and behind lifted scoops: ${JSON.stringify(stacking)}`)
+    await page.locator('[data-cone="2"]').click()
+    await page.locator('[data-cone="0"]').click(); await page.locator('[data-cone="1"]').click()
+    await page.locator('.served-toast').waitFor()
+    const during = await page.evaluate(() => { const board = document.querySelector('.board-area').getBoundingClientRect(), controls = document.querySelector('.controls').getBoundingClientRect(), toast = document.querySelector('.served-toast').getBoundingClientRect(), slot = document.querySelector('.served-slot').getBoundingClientRect(); return { boardTop: board.top, boardHeight: board.height, controlsTop: controls.top, controlsBottom: controls.bottom, toastBottom: toast.bottom, slotBottom: slot.bottom } })
+    assert.ok(Math.abs(before.boardTop - during.boardTop) < 1 && Math.abs(before.boardHeight - during.boardHeight) < 1 && Math.abs(before.controlsTop - during.controlsTop) < 1, `served message must not shift layout: ${JSON.stringify({ viewport, before, during })}`)
+    assert.ok(during.controlsBottom <= viewport.height && during.toastBottom <= during.slotBottom, 'controls and message must remain within their allotted space')
+    if (viewport.width === 320 && viewport.height === 480) {
+      await page.locator('.served-toast').waitFor({ state: 'detached' })
+      const after = await page.evaluate(() => { const board = document.querySelector('.board-area').getBoundingClientRect(), controls = document.querySelector('.controls').getBoundingClientRect(); return { boardTop: board.top, boardHeight: board.height, controlsTop: controls.top } })
+      assert.ok(Math.abs(before.boardTop - after.boardTop) < 1 && Math.abs(before.boardHeight - after.boardHeight) < 1 && Math.abs(before.controlsTop - after.controlsTop) < 1, 'layout must remain fixed after the message disappears')
+    }
+    await page.getByRole('button', { name: 'Undo' }).click()
   }
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByRole('button', { name: 'Main Menu' }).click()
@@ -617,10 +598,8 @@ try {
   await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), fixture)
   await page.reload(); await page.getByRole('button', { name: 'Continue' }).click()
   await page.locator('[data-cone="0"]').click(); await page.locator('[data-cone="1"]').click()
-  await page.getByText('Strawberry served!').waitFor()
-  assert.equal(await page.locator('[data-cone="1"] .cherry').count(), 1, 'reduced motion should reveal the cherry without a splash')
-  assert.equal(await page.getByRole('heading', { name: 'Level 1 cleared!' }).count(), 0, 'reduced motion should still show the served message before the win')
   await page.getByRole('heading', { name: 'Level 1 cleared!' }).waitFor()
+  assert.equal(await page.locator('[data-cone="1"] .cherry').count(), 1, 'reduced motion should reveal the cherry without a splash')
   await page.getByRole('dialog').getByRole('button', { name: 'Main Menu' }).click()
   await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, level: 200, board: large, initialBoard: large, muted: true })
   await page.reload(); await page.getByRole('button', { name: 'Continue' }).click()

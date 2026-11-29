@@ -58,19 +58,13 @@ export default function App() {
   const [shaking, setShaking] = useState<number | null>(null)
   const shakeTimer = useRef<number | null>(null)
   const [hidden, setHidden] = useState<{ cone: number; from: number } | null>(null)
-  const [pendingCherries, setPendingCherries] = useState<number[]>([])
-  const pendingCherrySet = useRef(new Map<number, number>())
-  const cherryGeneration = useRef(0)
   const [locked, setLocked] = useState(false)
   const [toast, setToast] = useState<{ flavor: number; fading: boolean } | null>(null)
-  const [winPending, setWinPending] = useState(false)
   const toastTimers = useRef<number[]>([])
   const [showCredits, setShowCredits] = useState(false)
   const [announcement, setAnnouncement] = useState('')
   const [size, setSize] = useState({ columns: 5, scoop: 68 })
   const boardRef = useRef<HTMLDivElement>(null)
-  const toastRef = useRef<HTMLDivElement>(null)
-  const [toastHeight, setToastHeight] = useState(0)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const particles = useRef<Particles | null>(null)
   const timers = useRef<number[]>([])
@@ -89,11 +83,11 @@ export default function App() {
     animationFrame.current = null
     clones.current.forEach(el => el.remove()); clones.current = []
     toastTimers.current.forEach(clearTimeout); toastTimers.current = []; servingGeneration.current++
-    finishFlight.current = null; particles.current?.clear(); animationActive.current = false; pendingCherrySet.current.clear(); setLocked(false); setHidden(null); setPendingCherries([]); setWinPending(false)
+    finishFlight.current = null; particles.current?.clear(); animationActive.current = false; setLocked(false); setHidden(null)
   }, [])
   const cancelServing = () => {
     toastTimers.current.forEach(clearTimeout); toastTimers.current = []; servingGeneration.current++
-    setToast(null); setWinPending(false)
+    setToast(null)
   }
 
   useEffect(() => { storeSave(save); sound.setMuted(save.muted) }, [save])
@@ -127,15 +121,6 @@ export default function App() {
     window.addEventListener('resize', update)
     return () => { observer.disconnect(); window.removeEventListener('resize', update) }
   }, [save.board.length, playing])
-  const toastVisible = toast !== null
-  useLayoutEffect(() => {
-    const element = toastRef.current
-    if (!element || !toastVisible) { setToastHeight(0); return }
-    const update = () => setToastHeight(element.getBoundingClientRect().height + 16)
-    update()
-    const observer = new ResizeObserver(update); observer.observe(element)
-    return () => observer.disconnect()
-  }, [toastVisible, playing])
 
   const buttonAction = () => { sound.unlock(); sound.click() }
   const startNewGame = () => {
@@ -167,7 +152,7 @@ export default function App() {
     shakeTimer.current = id; timers.current.push(id)
     setAnnouncement(message)
   }
-  const showServed = (flavor: number, victory: boolean, splashFinished: Promise<void>) => {
+  const showServed = (flavor: number) => {
     toastTimers.current.forEach(clearTimeout); toastTimers.current = []
     const generation = ++servingGeneration.current
     setToast({ flavor, fading: false })
@@ -177,13 +162,6 @@ export default function App() {
     const finish = window.setTimeout(() => {
       if (generation !== servingGeneration.current) return
       setToast(null); toastTimers.current = []
-      if (victory) {
-        void splashFinished.then(() => {
-          if (generation !== servingGeneration.current) return
-          setWinPending(false); sound.win(); particles.current?.burst(innerWidth / 2, innerHeight * .38, '#ff7bac', true)
-          setAnnouncement(`Level ${save.level} cleared!`)
-        })
-      }
     }, 2000 + fadeDuration)
     toastTimers.current.push(fade, finish)
   }
@@ -233,27 +211,12 @@ export default function App() {
     const finish = () => {
       finishFlight.current = null; animationActive.current = false; setLocked(false); setHidden(null)
       if (completed) {
-        const cherryToken = pendingCherrySet.current.get(index)
-        let resolveSplash = () => {}
-        const splashFinished = new Promise<void>(resolve => { resolveSplash = resolve })
-        const revealCherry = () => { if (pendingCherrySet.current.get(index) === cherryToken) { pendingCherrySet.current.delete(index); setPendingCherries([...pendingCherrySet.current.keys()]) } resolveSplash() }
-        sound.complete()
+        sound.complete(); showServed(flavor)
         const rect = destination?.getBoundingClientRect()
-        let showMessage = () => {}
-        const toastReady = new Promise<void>(resolve => { showMessage = resolve })
-        const startSplash = () => {
-          if (rect && particles.current) particles.current.burst(rect.left + rect.width / 2, rect.top + rect.height / 3, FLAVORS[flavor].color, false, revealCherry, showMessage)
-          else revealCherry()
-          if (!rect || !particles.current || reduced) showMessage()
-        }
-        const serving = ++servingGeneration.current
-        void toastReady.then(() => { if (serving === servingGeneration.current) showServed(flavor, victory, splashFinished) })
-        if (reduced || animate || amount === 1) startSplash()
-        else schedule(startSplash, (amount - 1) * 55)
-      } else if (victory) { setWinPending(false); sound.win(); particles.current?.burst(innerWidth / 2, innerHeight * .38, '#ff7bac', true) }
+        if (rect) particles.current?.burst(rect.left + rect.width / 2, rect.top + rect.height / 3, FLAVORS[flavor].color)
+      }
+      if (victory) { sound.win(); particles.current?.burst(innerWidth / 2, innerHeight * .38, '#ff7bac', true); setAnnouncement(`Level ${save.level} cleared!`) }
     }
-    if (victory) setWinPending(true)
-    if (completed) { pendingCherrySet.current.set(index, ++cherryGeneration.current); setPendingCherries([...pendingCherrySet.current.keys()]) }
     if (!animate) { for (let i = 0; i < amount; i++) schedule(() => sound.plop(i), i * 55); finish(); return }
     finishFlight.current = finish; animationActive.current = true; setLocked(victory || stuck); setHidden({ cone: index, from: oldTargetLength })
     animationFrame.current = requestAnimationFrame(() => {
@@ -311,17 +274,17 @@ export default function App() {
       <div className="panel-top"><div><div className="eyebrow"><span className="eyebrow-star">✦</span> THE SCOOP SHOP <span className="eyebrow-star">✦</span></div><h1>Let’s get <em>sorting!</em></h1><p className="intro">Step up to the counter and serve something sweet.</p></div><div className="counter-stamp" aria-hidden="true"><span>FRESH</span><strong>✦</strong><span>SCOOPS</span></div></div>
       <div className="board-heading"><div><span className="heading-sparkle">✦</span> YOUR CONES <span className="heading-sparkle">✦</span></div><span>Sort scoops by flavour</span></div>
       {deadlocked && stuckCollapsed && !locked && <button className="stuck-notice" onClick={() => { buttonAction(); setStuckCollapsed(false) }} aria-label="Show no moves left options">No moves left · Show options</button>}
-      {toast && <div ref={toastRef} className={`toast served-toast ${toast.fading ? 'toast-fading' : ''}`} role="status"><span className="served-icon" aria-hidden="true"><Scoop flavor={toast.flavor}/></span><span>{FLAVORS[toast.flavor].name} served!</span></div>}
-      {toastVisible && <div className="served-spacer" aria-hidden="true" style={{ height: toastHeight }} />}<div className="board-area" ref={boardRef}>
+      <div className="served-slot" aria-live="polite">{toast && <div className={`toast served-toast ${toast.fading ? 'toast-fading' : ''}`} role="status"><span className="served-icon" aria-hidden="true"><Scoop flavor={toast.flavor}/></span><span>{FLAVORS[toast.flavor].name} served!</span></div>}</div>
+      <div className="board-area" ref={boardRef}>
         <div className="cone-grid" style={{ '--columns': size.columns, '--scoop-size': `${size.scoop}px` } as CSSProperties}>
           {save.board.map((cone, index) => {
             const run = selected === index ? topRun(cone) : 0
             const valid = save.showPossibleMoves && selected !== null && canMove(save.board, selected, index)
             return <button key={index} data-cone={index} className={`cone-button ${selected === index ? 'selected' : ''} ${valid ? 'valid-target' : ''} ${shaking === index ? 'shake' : ''}`} onClick={() => handleCone(index)} aria-label={`Cone ${index + 1}: ${cone.length ? cone.map(f => FLAVORS[f].name).join(', ') + ', bottom to top' : 'empty'}${selected === index ? ', selected' : ''}`}>
               <span className="cone-art"><span className="waffle"/><span className="cone-rim" aria-hidden="true"><span className="cone-opening"/></span>
-                {cone.map((flavor, scoopIndex) => <Scoop key={scoopIndex} flavor={flavor} className={`${scoopIndex === cone.length - 1 ? 'top-scoop' : ''} ${scoopIndex >= cone.length - run ? 'lifted' : ''}`} style={{ bottom: `calc(var(--scoop-size) * ${.92 + scoopIndex * .42})`, zIndex: 5 + scoopIndex, visibility: hidden?.cone === index && scoopIndex >= hidden.from ? 'hidden' : 'visible' }} />)}
-                {selected === index && <span className="scooper-holder" style={{ bottom: `calc(var(--scoop-size) * ${.92 + (cone.length - run) * .42 - .26})` }}><Scooper className="selected-scooper" /></span>}
-                {isCompleteCone(cone) && !pendingCherries.includes(index) && <Cherry className="cherry" style={{ bottom: `calc(var(--scoop-size) * ${.92 + 3 * .42 + .59})` }} />}
+                {cone.map((flavor, scoopIndex) => <Scoop key={scoopIndex} flavor={flavor} className={`${scoopIndex === cone.length - 1 ? 'top-scoop' : ''} ${scoopIndex >= cone.length - run ? 'lifted' : ''}`} style={{ bottom: `calc(var(--scoop-size) * ${.92 + scoopIndex * .42})`, zIndex: 5 + scoopIndex * 2, visibility: hidden?.cone === index && scoopIndex >= hidden.from ? 'hidden' : 'visible' }} />)}
+                {selected === index && <span className="scooper-holder" style={{ bottom: `calc(var(--scoop-size) * ${.92 + (cone.length - run) * .42 - .26})`, zIndex: 4 + (cone.length - run) * 2 }}><Scooper className="selected-scooper" /></span>}
+                {isCompleteCone(cone) && hidden?.cone !== index && <Cherry className="cherry" style={{ bottom: `calc(var(--scoop-size) * ${.92 + 3 * .42 + .59})`, zIndex: 20 }} />}
               </span>
             </button>
           })}
@@ -333,7 +296,7 @@ export default function App() {
         <div className="controls"><button className="control-button" disabled={!save.history.length} onClick={undo}><Icon name="undo"/> Undo</button><button className="control-button" onClick={() => restart()}><Icon name="restart"/> Restart</button><button className="control-button" onClick={mainMenu}><Icon name="home"/> <span>Main Menu</span></button></div>
       </div>
     </section>}
-    {playing && (won || (deadlocked && !stuckCollapsed)) && !locked && !winPending && <div className="overlay"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="level-dialog-title"><div className="modal-decoration">{won ? '🍨' : '🍦'}</div><div className="eyebrow">{won ? 'SWEET SUCCESS' : 'A LITTLE STUCK?'}</div><h2 id="level-dialog-title">{won ? `Level ${save.level} cleared!` : 'No moves left'}</h2><p>{won ? 'You made every scoop look so good.' : 'No worries! Undo a move or give this level another go.'}</p>{won && <div className="modal-stats"><div><strong>{save.moves}</strong><span>MOVES</span></div><div><strong>{save.levelServed}</strong><span>SCOOPS THIS LEVEL</span></div><div><strong>{save.totalScoopsServed}</strong><span>TOTAL SERVED</span></div></div>}<button className="primary-button" onClick={won ? nextLevel : undo} disabled={!won && !save.history.length}>{won ? 'Next Level' : 'Undo move'} <span>→</span></button><div className="modal-links"><button className="primary-button" onClick={() => restart()}>{won ? 'Replay this level' : 'Restart level'}</button><button className="primary-button" onClick={mainMenu}>Main Menu</button></div>{deadlocked && <button className="secondary-button" onClick={() => { buttonAction(); setStuckCollapsed(true); setAnnouncement('No moves left. Board visible; use Undo or Restart to continue.') }}>View board</button>}</div></div>}
+    {playing && (won || (deadlocked && !stuckCollapsed)) && !locked && <div className="overlay"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="level-dialog-title"><div className="modal-decoration">{won ? '🍨' : '🍦'}</div><div className="eyebrow">{won ? 'SWEET SUCCESS' : 'A LITTLE STUCK?'}</div><h2 id="level-dialog-title">{won ? `Level ${save.level} cleared!` : 'No moves left'}</h2><p>{won ? 'You made every scoop look so good.' : 'No worries! Undo a move or give this level another go.'}</p>{won && <div className="modal-stats"><div><strong>{save.moves}</strong><span>MOVES</span></div><div><strong>{save.levelServed}</strong><span>SCOOPS THIS LEVEL</span></div><div><strong>{save.totalScoopsServed}</strong><span>TOTAL SERVED</span></div></div>}<button className="primary-button" onClick={won ? nextLevel : undo} disabled={!won && !save.history.length}>{won ? 'Next Level' : 'Undo move'} <span>→</span></button><div className="modal-links"><button className="primary-button" onClick={() => restart()}>{won ? 'Replay this level' : 'Restart level'}</button><button className="primary-button" onClick={mainMenu}>Main Menu</button></div>{deadlocked && <button className="secondary-button" onClick={() => { buttonAction(); setStuckCollapsed(true); setAnnouncement('No moves left. Board visible; use Undo or Restart to continue.') }}>View board</button>}</div></div>}
     {!playing && confirmNewGame && <div className="overlay"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="new-game-title"><div className="modal-decoration">🍦</div><div className="eyebrow">A FRESH START</div><h2 id="new-game-title">Start a new game?</h2><p>Your current level and scoops served will be reset. Your sound and move hint settings will stay the same.</p><button className="primary-button" onClick={startNewGame}>Start New Game <span>→</span></button><button className="secondary-button" onClick={() => { buttonAction(); setConfirmNewGame(false) }}>Keep my game</button></div></div>}
     {!playing && showCredits && <div className="overlay"><div className="modal credits-modal" role="dialog" aria-modal="true" aria-labelledby="credits-title"><h2 id="credits-title">Sound credits</h2><p>Sound effects are adapted from the following recordings:</p><ul><li><a href="https://freesound.org/people/Debsound/sounds/320549/" target="_blank" rel="noreferrer">“Pop 19.wav” by Debsound</a> · <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noreferrer">CC BY-NC 4.0</a></li><li><a href="https://freesound.org/people/heyheytheree/sounds/871919/" target="_blank" rel="noreferrer">“Error buzz” by heyheytheree</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a></li><li><a href="https://freesound.org/people/edschaefer/sounds/341868/" target="_blank" rel="noreferrer">“plop.wav” by edschaefer</a> · CC0</li><li>Interface click by <a href="https://kenney.nl/assets/interface-sounds" target="_blank" rel="noreferrer">Kenney</a> · CC0</li></ul><p>All recordings were transcoded to mono MP3; pickup and error sounds were amplified and limited. Debsound’s recording is used with separate commercial permission, as stated by the project owner.</p><button className="primary-button" onClick={() => { buttonAction(); setShowCredits(false) }}>Close</button></div></div>}
     <canvas ref={canvasRef} className="particle-canvas" aria-hidden="true"/><div className="sr-only" aria-live="polite">{announcement}</div>
