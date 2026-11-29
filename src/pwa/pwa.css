@@ -1,0 +1,17 @@
+.header-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.pwa-install { display: inline-flex; align-items: center; min-height: 40px; border: 1px solid #c86576; border-radius: 13px; background: linear-gradient(#ee98a5, #e57889); box-shadow: 0 4px 0 #c86576; color: #fff; }
+.pwa-install button { min-height: 40px; border: 0; background: transparent; color: inherit; font-weight: 900; }
+.pwa-install-action { padding: 0 3px 0 10px; font-size: 11px; }
+.pwa-install-dismiss { width: 30px; padding: 0; font-size: 19px; }
+.pwa-ios-hint, .pwa-update { position: fixed; z-index: 20; bottom: calc(env(safe-area-inset-bottom) + 5px); left: 50%; transform: translateX(-50%); border: 1px solid #c86576; border-radius: 999px; background: #fff4e6; color: #815849; box-shadow: 0 3px 0 #dfb69f; font: 900 11px/1.2 'Nunito', system-ui, sans-serif; white-space: nowrap; }
+.pwa-ios-hint { display: flex; align-items: center; gap: 5px; padding: 2px 5px 2px 12px; }
+.pwa-ios-hint button { width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: #815849; font-size: 20px; }
+.pwa-update { min-height: 36px; padding: 8px 14px; background: linear-gradient(#ee98a5, #e57889); color: #fff; box-shadow: 0 3px 0 #c86576; }
+.pwa-ios-hint:has(~ .pwa-update) { bottom: calc(env(safe-area-inset-bottom) + 47px); }
+.app-shell:has(~ .pwa-update), .app-shell:has(~ .pwa-ios-hint) { padding-bottom: calc(env(safe-area-inset-bottom) + 49px); }
+.app-shell:has(~ .pwa-ios-hint):has(~ .pwa-update) { padding-bottom: calc(env(safe-area-inset-bottom) + 91px); }
+.pwa-update { max-width: calc(100vw - 24px); white-space: normal; text-align: center; }
+.pwa-ios-hint { max-width: calc(100vw - 24px); white-space: normal; }
+body:has(.overlay) .pwa-update, body:has(.overlay) .pwa-ios-hint { visibility: hidden !important; pointer-events: none; }
+body:has(.overlay) .app-shell:has(~ .pwa-update), body:has(.overlay) .app-shell:has(~ .pwa-ios-hint) { padding-bottom: calc(env(safe-area-inset-bottom) + 10px) !important; }
+@media (max-width: 400px) { .game-header:has(.pwa-install) .brand { display: none; } .pwa-install-action { padding-left: 7px; } .pwa-install-dismiss { width: 26px; } }

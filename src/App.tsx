@@ -4,6 +4,7 @@ import { freshSave, loadSave, Save, storeSave } from './game/storage'
 import { FLAVORS } from './flavors'
 import { Particles } from './particles'
 import { sound } from './sound'
+import { InstallChip } from './pwa/PwaProvider'
 
 type IconName = 'sound' | 'mute' | 'undo' | 'restart' | 'sparkle' | 'home'
 function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
@@ -190,7 +191,7 @@ export default function App() {
     <header className={`header ${playing ? 'game-header' : ''}`}>
       <div className="brand"><div className="brand-icon"><span>🍦</span></div><div><div className="brand-title">scoop<span>sort</span><b> .</b></div><div className="brand-subtitle">A LITTLE SCOOP OF HAPPINESS</div></div></div>
       {playing && <div className="hud"><div className="hud-level"><span className="hud-icon">✦</span><div><small>NOW SCOOPING</small><strong>Level {save.level}</strong></div></div><div className="hud-divider"/><div className="hud-stat"><small>DIFFICULTY</small><span className="difficulty"><span>●</span> {difficulty(flavorCount(save.level))}</span></div><div className="hud-divider"/><div className="hud-stat moves-stat"><small>MOVES</small><strong>{save.moves.toString().padStart(2, '0')}</strong></div></div>}
-      <button className="sound-button" onClick={() => { buttonAction(); setSave(s => ({ ...s, muted: !s.muted })) }} aria-label={`Sound ${save.muted ? 'off' : 'on'}. Toggle sound.`} title={`Sound ${save.muted ? 'off' : 'on'}`}><Icon name={save.muted ? 'mute' : 'sound'} /><span>{save.muted ? 'OFF' : 'ON'}</span></button>
+      <div className="header-actions"><InstallChip /><button className="sound-button" onClick={() => { buttonAction(); setSave(s => ({ ...s, muted: !s.muted })) }} aria-label={`Sound ${save.muted ? 'off' : 'on'}. Toggle sound.`} title={`Sound ${save.muted ? 'off' : 'on'}`}><Icon name={save.muted ? 'mute' : 'sound'} /><span>{save.muted ? 'OFF' : 'ON'}</span></button></div>
     </header>
     {!playing ? <section className="menu-panel" aria-label="Welcome to Scoop Sort">
       <div className="menu-kicker">✦ &nbsp; WELCOME TO THE SCOOP SHOP &nbsp; ✦</div><div className="shop-sign" aria-hidden="true"><span>FRESHLY SCOOPED</span><strong>OPEN DAILY</strong><span>✦ &nbsp; MADE WITH JOY &nbsp; ✦</span></div>

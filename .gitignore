@@ -1,6 +1,7 @@
 node_modules
 dist
 .test-build
+.pwa-update-test-*/
 *.tsbuildinfo
 ice-cream-ref-1.jpg
 IMG-20261129-WA0008.jpg
