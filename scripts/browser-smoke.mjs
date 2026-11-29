@@ -35,6 +35,11 @@ try {
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(origin)
   await page.getByRole('heading', { name: /a little scoop/i }).waitFor()
+  await page.getByRole('button', { name: 'Sound credits' }).click()
+  await page.getByRole('heading', { name: 'Sound credits' }).waitFor()
+  assert.equal(await page.getByRole('dialog').getByRole('link', { name: /Debsound/ }).getAttribute('href'), 'https://freesound.org/people/Debsound/sounds/320549/')
+  assert.equal(await page.getByRole('dialog').getByRole('link', { name: /heyheytheree/ }).getAttribute('href'), 'https://freesound.org/people/heyheytheree/sounds/871919/')
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
   assert.equal(await page.locator('.menu-cherry .cherry-art path[fill="#ed3151"]').getAttribute('stroke'), '#26191a', 'menu cherry should have a dark outline')
   assert.equal(await page.locator('.menu-sparkle-three svg').count(), 1, 'green menu sparkle should use an SVG instead of an emoji glyph')
   assert.match(await page.locator('.app-shell').evaluate(el => getComputedStyle(el).backgroundImage), /^repeating-linear-gradient\(90deg/, 'page should have vertical stripes')
@@ -163,7 +168,7 @@ try {
   const findMove = board => {
     for (let from = 0; from < board.length; from++) for (let to = 0; to < board.length; to++) {
       const a = board[from], b = board[to]
-      if (from !== to && a.length && b.length < 4 && (!b.length || a.at(-1) === b.at(-1))) return { from, to }
+      if (from !== to && a.length && !(a.length === 4 && a.every(flavor => flavor === a[0])) && b.length < 4 && (!b.length || a.at(-1) === b.at(-1))) return { from, to }
     }
   }
   const move = findMove(initial.board)
@@ -348,6 +353,15 @@ try {
   }
   await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(200)
   assert.equal(await page.locator('.modal').count(), 0, 'split flavours must not count as a win')
+  await page.locator('[data-cone="2"]').click()
+  assert.equal(await page.locator('[data-cone="2"].selected').count(), 0, 'completed cone must not be selectable')
+  assert.equal(await page.locator('[data-cone="2"] .selected-scooper').count(), 0)
+  assert.equal((await readSave()).moves, 0)
+  await page.locator('[data-cone="0"]').click()
+  await page.locator('[data-cone="2"]').click()
+  assert.equal(await page.locator('[data-cone="0"].selected').count(), 1, 'tapping a completed destination must keep the current selection')
+  assert.equal((await readSave()).moves, 0)
+  await page.locator('[data-cone="0"]').click()
   const emptyOpening = page.locator('[data-cone="4"] .cone-opening')
   assert.equal(await emptyOpening.isVisible(), true, 'empty cone opening must be visible')
   const emptyRim = await page.locator('[data-cone="4"] .cone-rim').boundingBox()
@@ -356,7 +370,12 @@ try {
   await page.screenshot({ path: join(tmpdir(), 'scoop-sort-empty-cone.png') })
   await page.locator('[data-cone="0"]').click()
   await page.locator('[data-cone="1"]').click()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).moves === 1)
+  assert.equal(await page.locator('[data-cone="1"] .cherry').count(), 0, 'cherry must not appear while scoops are in flight')
+  await page.waitForFunction(() => document.querySelectorAll('[data-cone="1"] .scoop[style*="visibility: hidden"]').length === 0)
+  assert.equal(await page.locator('[data-cone="1"] .cherry').count(), 0, 'cherry must wait for the final landing, not only for scoop reveal')
   await page.getByRole('heading', { name: 'Level 1 cleared!' }).waitFor()
+  assert.equal(await page.locator('[data-cone="1"] .cherry').count(), 1, 'cherry should appear after landing')
   const chimeTimes = (await page.evaluate(() => window.__oscillatorStarts)).slice(-2)
   assert.equal(chimeTimes.length, 2, 'cone-completion chime should still use two synthesized notes')
   assert.ok(Math.abs(chimeTimes[1] - chimeTimes[0] - .12) < .03, 'completion chime note timing should remain unchanged')
@@ -375,6 +394,7 @@ try {
   assert.equal((await readSave()).showPossibleMoves, false, 'hint preference should persist into the next level')
   assert.equal(await page.locator('[data-cone]').count(), 5)
   assert.match(await page.locator('.difficulty').innerText(), /Sunny/, 'early levels should stay easy')
+
 
   // With two spare cones, a valid board always has a legal move: exercise the
   // defensive deadlock UI by intercepting only its move-availability query.

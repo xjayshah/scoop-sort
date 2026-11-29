@@ -22,6 +22,15 @@ test('moves a contiguous run up to the available capacity without mutating the b
   assert.equal(move(board, 1, 0), null) // Destination is full.
 })
 
+test('completed cones cannot be lifted, while full mixed cones remain movable', () => {
+  const board = [[0, 0, 0, 0], [1, 0, 1, 1], [1], []]
+  assert.equal(canMove(board, 0, 3), false)
+  assert.equal(move(board, 0, 3), null)
+  assert.equal(canMove(board, 1, 2), true)
+  assert.deepEqual(move(board, 1, 2), [[0, 0, 0, 0], [1, 0], [1, 1, 1], []])
+  assert.equal(isDeadlocked([[0, 0, 0, 0], []]), true, 'completed cones are not counted as available moves')
+})
+
 test('a level is won only when each nonempty cone holds all four matching scoops', () => {
   assert.equal(isWon([[0, 0], [0, 0], [1, 1, 1, 1], []]), false)
   assert.equal(isWon([[0, 0, 0, 0], [1, 1, 1, 1], []]), true)
@@ -105,6 +114,27 @@ test('randomized levels stay solvable across hundreds of levels', () => {
   }
   assert.ok(counts.size >= 8, `expected varied difficulty, got ${[...counts]}`)
 })
+
+test('scramble fallback is playable when the random source never chooses a candidate', () => {
+  const generated = generateLevel(1, () => 1)
+  let board = copyBoard(generated.board)
+  assert.equal(isWon(board), false)
+  for (const step of generated.solution) {
+    const next = move(board, step.from, step.to)
+    assert.ok(next)
+    board = next
+  }
+  assert.ok(isWon(board))
+})
+
+test('legacy solved cones stay locked and undo history can restore an earlier board', () => {
+  const before = [[0, 0], [0, 0], [1, 1, 2], [1, 2, 2, 2], [1]]
+  const completed = move(before, 0, 1)
+  assert.ok(completed)
+  assert.equal(canMove(completed, 1, 0), false)
+  assert.ok(canMove(before, 0, 1))
+})
+
 
 test('corrupt storage is ignored', () => {
   const original = globalThis.localStorage

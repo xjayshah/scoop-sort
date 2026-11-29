@@ -29,6 +29,8 @@ export function generateLevel(level: number, random: () => number = Math.random)
             if (amount === run && source.length !== run) continue
             const next = copyBoard(board)
             next[to].push(...next[from].splice(-amount))
+            // Reverse scrambling starts with completed cones, but any cone that
+            // appears in the resulting puzzle must be movable by the player.
             const inverse = move(next, to, from)
             if (inverse && sameBoard(inverse, board)) {
               candidateCount++
@@ -49,6 +51,19 @@ export function generateLevel(level: number, random: () => number = Math.random)
       if (step >= steps && !board.some(isCompleteCone) && board.filter(cone => new Set(cone).size > 1).length >= Math.ceil(board.length * .6)) return { board, solution }
     }
   }
-  if (!best) throw new Error('Could not generate a playable level')
+  if (!best) {
+    // A deterministic reversible fallback avoids blocking play if random scrambling stalls.
+    const solved: Board = Array.from({ length: count }, (_, flavor) => Array(CAPACITY).fill(flavor))
+    solved.push([], [])
+    const board = copyBoard(solved)
+    board[count].push(board[0].pop()!)
+    board[count + 1].push(board[1].pop()!)
+    board[count].push(board[1].pop()!)
+    const solution = [{ from: count, to: 1 }, { from: count + 1, to: 1 }, { from: count, to: 0 }]
+    let check: Board | null = board
+    for (const step of solution) check = check && move(check, step.from, step.to)
+    if (!check || !sameBoard(check, solved)) throw new Error('Could not generate a playable level')
+    return { board, solution }
+  }
   return best
 }

@@ -58,8 +58,10 @@ export default function App() {
   const [shaking, setShaking] = useState<number | null>(null)
   const shakeTimer = useRef<number | null>(null)
   const [hidden, setHidden] = useState<{ cone: number; from: number } | null>(null)
+  const [pendingCherry, setPendingCherry] = useState<number | null>(null)
   const [locked, setLocked] = useState(false)
   const [toast, setToast] = useState('')
+  const [showCredits, setShowCredits] = useState(false)
   const [announcement, setAnnouncement] = useState('')
   const [size, setSize] = useState({ columns: 5, scoop: 68 })
   const boardRef = useRef<HTMLDivElement>(null)
@@ -78,7 +80,7 @@ export default function App() {
     if (animationFrame.current !== null) cancelAnimationFrame(animationFrame.current)
     animationFrame.current = null
     clones.current.forEach(el => el.remove()); clones.current = []
-    finishFlight.current = null; particles.current?.clear(); animationActive.current = false; setLocked(false); setHidden(null)
+    finishFlight.current = null; particles.current?.clear(); animationActive.current = false; setLocked(false); setHidden(null); setPendingCherry(null)
   }, [])
 
   useEffect(() => { storeSave(save); sound.setMuted(save.muted) }, [save])
@@ -147,7 +149,7 @@ export default function App() {
     }
     if (won || deadlocked) return
     if (selected === null) {
-      if (!save.board[index].length) { sound.invalid(); return }
+      if (!save.board[index].length || isCompleteCone(save.board[index])) { sound.invalid(); setAnnouncement(isCompleteCone(save.board[index]) ? 'This cone is complete.' : 'This cone is empty.'); return }
       setSelected(index); sound.pickup(); setAnnouncement(`Selected ${FLAVORS[save.board[index].at(-1)!].name} from cone ${index + 1}.`); return
     }
     if (selected === index) { setSelected(null); sound.click(); return }
@@ -179,12 +181,12 @@ export default function App() {
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
     const animate = !reduced && !!HTMLElement.prototype.animate && !!destination && !!selectedScooper && !!scooperRect && sourceRects.length === amount
     const finish = () => {
-      finishFlight.current = null; animationActive.current = false; setLocked(false); setHidden(null)
+      finishFlight.current = null; animationActive.current = false; setLocked(false); setHidden(null); setPendingCherry(null)
       if (completed) { sound.complete(); setToast(`🍨 ${FLAVORS[flavor].name} served!`); schedule(() => setToast(''), 2300); const rect = destination?.getBoundingClientRect(); if (rect) particles.current?.burst(rect.left + rect.width / 2, rect.top + rect.height / 3, FLAVORS[flavor].color) }
       if (victory) { sound.win(); particles.current?.burst(innerWidth / 2, innerHeight * .38, '#ff7bac', true) }
     }
     if (!animate) { for (let i = 0; i < amount; i++) schedule(() => sound.plop(i), i * 55); finish(); return }
-    finishFlight.current = finish; animationActive.current = true; setLocked(victory || stuck); setHidden({ cone: index, from: oldTargetLength })
+    finishFlight.current = finish; animationActive.current = true; setLocked(victory || stuck); setHidden({ cone: index, from: oldTargetLength }); if (completed) setPendingCherry(index)
     animationFrame.current = requestAnimationFrame(() => {
       animationFrame.current = null
       const targets = Array.from(destination!.querySelectorAll<HTMLElement>('.scoop')).slice(oldTargetLength)
@@ -230,7 +232,7 @@ export default function App() {
       <div className="menu-art" aria-hidden="true"><span className="menu-sparkle menu-sparkle-one">✦</span><span className="menu-sparkle menu-sparkle-two">✧</span><span className="menu-sparkle menu-sparkle-three"><Icon name="sparkle" size={26}/></span><div className="menu-cone"><span className="menu-waffle"/><Scoop flavor={2} className="menu-scoop menu-scoop-bottom"/><Scoop flavor={3} className="menu-scoop menu-scoop-middle"/><Scoop flavor={0} className="menu-scoop menu-scoop-top"/><Cherry className="menu-cherry"/></div></div>
       <div className="menu-copy"><span className="menu-pill">YOUR HAPPY LITTLE PUZZLE</span><h1>A little scoop<br/>of <em>happiness.</em></h1><p>Sort the scoops, make perfect cones, and enjoy a little moment just for you.</p></div>
       <div className="menu-actions"><button className="primary-button menu-play" onClick={() => { buttonAction(); setPlaying(true); setAnnouncement(`Level ${save.level} ready.`) }}>Continue <span>→</span></button><button className="menu-new-game" onClick={() => { if (save.moves > 0 || save.level > 1 || won) { buttonAction(); setConfirmNewGame(true) } else startNewGame() }}>New Game</button></div>
-      <div className="menu-how"><div>Pick a cone</div><b>→</b><div>Match scoops</div><b>→</b><div>Make a cone!</div></div>
+      <div className="menu-how"><div>Pick a cone</div><b>→</b><div>Match scoops</div><b>→</b><div>Make a cone!</div></div><button className="credits-toggle" onClick={() => { buttonAction(); setShowCredits(true) }}>Sound credits</button>
     </section> : <section className="game-panel" aria-label="Scoop Sort game">
       <div className="panel-top"><div><div className="eyebrow"><span className="eyebrow-star">✦</span> THE SCOOP SHOP <span className="eyebrow-star">✦</span></div><h1>Let’s get <em>sorting!</em></h1><p className="intro">Step up to the counter and serve something sweet.</p></div><div className="counter-stamp" aria-hidden="true"><span>FRESH</span><strong>✦</strong><span>SCOOPS</span></div></div>
       <div className="board-heading"><div><span className="heading-sparkle">✦</span> YOUR CONES <span className="heading-sparkle">✦</span></div><span>Sort scoops by flavour</span></div>
@@ -244,7 +246,7 @@ export default function App() {
               <span className="cone-art"><span className="waffle"/><span className="cone-rim" aria-hidden="true"><span className="cone-opening"/></span>
                 {cone.map((flavor, scoopIndex) => <Scoop key={scoopIndex} flavor={flavor} className={`${scoopIndex === cone.length - 1 ? 'top-scoop' : ''} ${scoopIndex >= cone.length - run ? 'lifted' : ''}`} style={{ bottom: `calc(var(--scoop-size) * ${.92 + scoopIndex * .42})`, zIndex: 5 + scoopIndex, visibility: hidden?.cone === index && scoopIndex >= hidden.from ? 'hidden' : 'visible' }} />)}
                 {selected === index && <span className="scooper-holder" style={{ bottom: `calc(var(--scoop-size) * ${.92 + (cone.length - run) * .42 - .26})` }}><Scooper className="selected-scooper" /></span>}
-                {isCompleteCone(cone) && <Cherry className="cherry" style={{ bottom: `calc(var(--scoop-size) * ${.92 + 3 * .42 + .59})` }} />}
+                {isCompleteCone(cone) && pendingCherry !== index && <Cherry className="cherry" style={{ bottom: `calc(var(--scoop-size) * ${.92 + 3 * .42 + .59})` }} />}
               </span>
             </button>
           })}
@@ -253,12 +255,13 @@ export default function App() {
       <div className="bottom-area">
         <label className="move-hints-toggle"><input type="checkbox" checked={save.showPossibleMoves} onChange={event => { const checked = event.currentTarget.checked; sound.unlock(); sound.click(); setSave(s => ({ ...s, showPossibleMoves: checked })) }} /> <span>Show possible moves</span></label>
         <div className="hint"><span className="hint-bulb">✧</span><span>{!save.tutorialSeen ? <>Tap a cone to scoop <b>→</b> tap another to serve matching flavours</> : <>Behind the counter: <b>match flavours</b> to make a perfect cone!</>}</span></div>
-        <div className="controls"><button className="control-button" disabled={!save.history.length} onClick={undo}><Icon name="undo"/> Undo</button><button className="control-button" onClick={restart}><Icon name="restart"/> Restart</button><button className="control-button" onClick={mainMenu}><Icon name="home"/> <span>Main Menu</span></button></div>
+        <div className="controls"><button className="control-button" disabled={!save.history.length} onClick={undo}><Icon name="undo"/> Undo</button><button className="control-button" onClick={() => restart()}><Icon name="restart"/> Restart</button><button className="control-button" onClick={mainMenu}><Icon name="home"/> <span>Main Menu</span></button></div>
       </div>
     </section>}
     {toast && <div className="toast" role="status">{toast}</div>}
-    {playing && (won || (deadlocked && !stuckCollapsed)) && !locked && <div className="overlay"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="level-dialog-title"><div className="modal-decoration">{won ? '🍨' : '🍦'}</div><div className="eyebrow">{won ? 'SWEET SUCCESS' : 'A LITTLE STUCK?'}</div><h2 id="level-dialog-title">{won ? `Level ${save.level} cleared!` : 'No moves left'}</h2><p>{won ? 'You made every scoop look so good.' : 'No worries! Undo a move or give this level another go.'}</p>{won && <div className="modal-stats"><div><strong>{save.moves}</strong><span>MOVES</span></div><div><strong>{save.levelServed}</strong><span>SCOOPS THIS LEVEL</span></div><div><strong>{save.totalScoopsServed}</strong><span>TOTAL SERVED</span></div></div>}<button className="primary-button" onClick={won ? nextLevel : undo} disabled={!won && !save.history.length}>{won ? 'Next Level' : 'Undo move'} <span>→</span></button><div className="modal-links"><button className="primary-button" onClick={restart}>{won ? 'Replay this level' : 'Restart level'}</button><button className="primary-button" onClick={mainMenu}>Main Menu</button></div>{deadlocked && <button className="secondary-button" onClick={() => { buttonAction(); setStuckCollapsed(true); setAnnouncement('No moves left. Board visible; use Undo or Restart to continue.') }}>View board</button>}</div></div>}
+    {playing && (won || (deadlocked && !stuckCollapsed)) && !locked && <div className="overlay"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="level-dialog-title"><div className="modal-decoration">{won ? '🍨' : '🍦'}</div><div className="eyebrow">{won ? 'SWEET SUCCESS' : 'A LITTLE STUCK?'}</div><h2 id="level-dialog-title">{won ? `Level ${save.level} cleared!` : 'No moves left'}</h2><p>{won ? 'You made every scoop look so good.' : 'No worries! Undo a move or give this level another go.'}</p>{won && <div className="modal-stats"><div><strong>{save.moves}</strong><span>MOVES</span></div><div><strong>{save.levelServed}</strong><span>SCOOPS THIS LEVEL</span></div><div><strong>{save.totalScoopsServed}</strong><span>TOTAL SERVED</span></div></div>}<button className="primary-button" onClick={won ? nextLevel : undo} disabled={!won && !save.history.length}>{won ? 'Next Level' : 'Undo move'} <span>→</span></button><div className="modal-links"><button className="primary-button" onClick={() => restart()}>{won ? 'Replay this level' : 'Restart level'}</button><button className="primary-button" onClick={mainMenu}>Main Menu</button></div>{deadlocked && <button className="secondary-button" onClick={() => { buttonAction(); setStuckCollapsed(true); setAnnouncement('No moves left. Board visible; use Undo or Restart to continue.') }}>View board</button>}</div></div>}
     {!playing && confirmNewGame && <div className="overlay"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="new-game-title"><div className="modal-decoration">🍦</div><div className="eyebrow">A FRESH START</div><h2 id="new-game-title">Start a new game?</h2><p>Your current level and scoops served will be reset. Your sound and move hint settings will stay the same.</p><button className="primary-button" onClick={startNewGame}>Start New Game <span>→</span></button><button className="secondary-button" onClick={() => { buttonAction(); setConfirmNewGame(false) }}>Keep my game</button></div></div>}
+    {!playing && showCredits && <div className="overlay"><div className="modal credits-modal" role="dialog" aria-modal="true" aria-labelledby="credits-title"><h2 id="credits-title">Sound credits</h2><p>Sound effects are adapted from the following recordings:</p><ul><li><a href="https://freesound.org/people/Debsound/sounds/320549/" target="_blank" rel="noreferrer">“Pop 19.wav” by Debsound</a> · <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noreferrer">CC BY-NC 4.0</a></li><li><a href="https://freesound.org/people/heyheytheree/sounds/871919/" target="_blank" rel="noreferrer">“Error buzz” by heyheytheree</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a></li><li><a href="https://freesound.org/people/edschaefer/sounds/341868/" target="_blank" rel="noreferrer">“plop.wav” by edschaefer</a> · CC0</li><li>Interface click by <a href="https://kenney.nl/assets/interface-sounds" target="_blank" rel="noreferrer">Kenney</a> · CC0</li><li>Win sound by <a href="https://freesound.org/s/615100/" target="_blank" rel="noreferrer">MLaudio</a> · CC0</li></ul><p>All recordings were transcoded to mono MP3. Debsound’s recording is used with separate commercial permission, as stated by the project owner.</p><button className="primary-button" onClick={() => { buttonAction(); setShowCredits(false) }}>Close</button></div></div>}
     <canvas ref={canvasRef} className="particle-canvas" aria-hidden="true"/><div className="sr-only" aria-live="polite">{announcement}</div>
   </main>
 }

@@ -21,9 +21,10 @@ export const topRun = (cone: Flavor[]) => {
   while (count < cone.length && cone[cone.length - 1 - count] === cone[cone.length - 1]) count++
   return count
 }
+export const isCompleteCone = (cone: Flavor[]) => cone.length === CAPACITY && cone.every(flavor => flavor === cone[0])
 export const canMove = (board: Board, from: number, to: number) => {
   const source = board[from], target = board[to]
-  return from !== to && !!source?.length && !!target && target.length < CAPACITY && (!target.length || target[target.length - 1] === source[source.length - 1])
+  return from !== to && !!source?.length && !isCompleteCone(source) && !!target && target.length < CAPACITY && (!target.length || target[target.length - 1] === source[source.length - 1])
 }
 export function move(board: Board, from: number, to: number): Board | null {
   if (!canMove(board, from, to)) return null
@@ -32,6 +33,5 @@ export function move(board: Board, from: number, to: number): Board | null {
   next[to].push(...next[from].splice(-amount))
   return next
 }
-export const isCompleteCone = (cone: Flavor[]) => cone.length === CAPACITY && cone.every(flavor => flavor === cone[0])
 export const isWon = (board: Board) => board.every(cone => !cone.length || isCompleteCone(cone))
 export const isDeadlocked = (board: Board) => !board.some((_, from) => board.some((__, to) => canMove(board, from, to)))
