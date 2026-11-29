@@ -39,7 +39,11 @@
   border: 0;
   border-radius: 0;
   margin-top: 8px;
+  /* Moving scoop handles can briefly extend the scrollable area on touch devices.
+     Keep scrolling available when needed without flashing native scroll indicators. */
+  scrollbar-width: none;
 }
+.board-area::-webkit-scrollbar { width: 0; height: 0; display: none; }
 .bottom-area { border: 0; }
 .hint { color: #936b59; }
 .primary-button, .control-button, .sound-button, .menu-new-game, .secondary-button {
@@ -97,12 +101,13 @@
 .cone-art .lifted { transform: translateY(calc(var(--scoop-size) * -.18)); animation: scoop-lift .32s cubic-bezier(.2,.75,.25,1) both; }
 .scooper-holder {
   position: absolute;
-  left: -12%;
-  width: 150%;
+  left: -18%;
+  width: 170%;
   height: calc(var(--scoop-size) * .55);
-  z-index: 15;
+  z-index: 4;
   pointer-events: none;
   animation: scooper-pickup .32s cubic-bezier(.2,.75,.25,1) both;
+  will-change: transform, opacity;
 }
 .scooper { display: block; width: 100%; height: 100%; overflow: visible; }
 .flying-scooper { position: fixed; z-index: 40; pointer-events: none; }

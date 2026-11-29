@@ -38,11 +38,23 @@
 .menu-scoop-middle { z-index: 6; }
 .menu-scoop-top { z-index: 7; }
 .menu-cherry { z-index: 8; }
-.cherry, .menu-cherry { border: max(1.5px, calc(var(--scoop-size) * .035)) solid #26191a; }
+.cherry, .menu-cherry {
+  width: calc(var(--scoop-size) * .32) !important;
+  height: calc(var(--scoop-size) * .4) !important;
+  aspect-ratio: auto !important;
+  left: 34% !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  animation: none !important;
+}
+.cherry:before, .menu-cherry:before { content: none !important; }
+.cherry-art { position: static; display: block; width: 100%; height: 100%; overflow: visible; }
 .menu-art .menu-scoop-bottom { bottom: 26%; }
 .menu-art .menu-scoop-middle { bottom: 40%; }
 .menu-art .menu-scoop-top { bottom: 54%; }
-.menu-art .menu-cherry { top: 20%; }
+.menu-art .menu-cherry { top: auto; bottom: 75%; }
 
 /* The inset waffle keeps the outline on all three sides, with a simple dark grid. */
 .waffle, .menu-waffle {

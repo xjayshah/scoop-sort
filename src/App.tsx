@@ -30,12 +30,22 @@ function Scoop({ flavor, className = '', style }: { flavor: number; className?: 
   </span>
 }
 
+function Cherry({ className, style }: { className: string; style?: CSSProperties }) {
+  return <span className={className} style={style} aria-hidden="true"><svg className="cherry-art" viewBox="0 0 100 125">
+    <path d="M50 62 C49 45 55 22 73 9" fill="none" stroke="#26191a" strokeWidth="10" strokeLinecap="round"/>
+    <path d="M50 61 C50 43 56 23 73 10" fill="none" stroke="#be2942" strokeWidth="5" strokeLinecap="round"/>
+    <path d="M50 57 C34 48 13 57 13 76 C13 97 29 112 50 113 C71 112 87 97 87 76 C87 57 66 48 50 57 Z" fill="#ed3151" stroke="#26191a" strokeWidth="8" strokeLinejoin="round"/>
+    <path d="M25 72 C27 64 34 61 40 62" fill="none" stroke="#fff6eb" strokeWidth="7" strokeLinecap="round"/>
+    <circle cx="23" cy="80" r="3" fill="#fff6eb"/>
+  </svg></span>
+}
+
 function Scooper({ className = '' }: { className?: string }) {
-  return <svg className={`scooper ${className}`} viewBox="0 0 120 46" aria-hidden="true">
-    <path d="M46 21 L97 7 Q104 5 106 10 L108 14 Q109 18 103 20 L50 32 Z" fill="#dc8e72" stroke="#78483c" strokeWidth="2.5" strokeLinejoin="round"/>
-    <path d="M54 24 L96 12" fill="none" stroke="#ffcfac" strokeWidth="3" strokeLinecap="round"/>
-    <path d="M9 21 Q12 16 19 18 L49 23 Q53 24 53 28 Q50 38 36 39 L22 37 Q12 35 9 21 Z" fill="#c9d8d0" stroke="#6f8179" strokeWidth="2.5" strokeLinejoin="round"/>
-    <path d="M14 23 Q21 27 43 27" fill="none" stroke="#fffdf2" strokeWidth="3" strokeLinecap="round"/>
+  return <svg className={`scooper ${className}`} viewBox="0 0 160 46" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M102 20 L139 7 Q146 5 149 10 L151 14 Q152 18 146 20 L104 31 Z" fill="#dc8e72" stroke="#78483c" strokeWidth="2.5" strokeLinejoin="round"/>
+    <path d="M110 23 L140 12" fill="none" stroke="#ffcfac" strokeWidth="3" strokeLinecap="round"/>
+    <path className="scooper-bowl" d="M18 21 Q19 17 25 18 L102 18 Q109 18 109 23 Q106 38 88 39 L40 39 Q22 38 18 21 Z" fill="#c9d8d0" stroke="#6f8179" strokeWidth="2.5" strokeLinejoin="round"/>
+    <path d="M25 23 Q43 28 98 23" fill="none" stroke="#fffdf2" strokeWidth="3" strokeLinecap="round"/>
   </svg>
 }
 
@@ -153,8 +163,10 @@ export default function App() {
     // React may not have revealed the previous destination yet when a fast tap arrives.
     sourceElements.forEach(el => { el.style.visibility = 'visible' })
     const sourceRects = sourceElements.map(el => el.getBoundingClientRect())
+    const sourceShapeRect = sourceElements[0]?.querySelector<SVGPathElement>('.scoop-shape')?.getBoundingClientRect()
     const selectedScooper = sourceCone?.querySelector<SVGElement>('.selected-scooper')
     const scooperRect = selectedScooper?.getBoundingClientRect()
+    const bowlRect = selectedScooper?.querySelector<SVGPathElement>('.scooper-bowl')?.getBoundingClientRect()
     const destination = document.querySelector<HTMLElement>(`[data-cone="${index}"]`)
     const oldTargetLength = save.board[index].length
     const completed = !isCompleteCone(save.board[index]) && isCompleteCone(next[index])
@@ -184,8 +196,12 @@ export default function App() {
         utensil.style.width = `${scooperRect.width}px`; utensil.style.height = `${scooperRect.height}px`
         utensil.appendChild(selectedScooper.cloneNode(true)); document.body.appendChild(utensil); clones.current.push(utensil)
         const dx = targetRects[0].left - sourceRects[0].left, dy = targetRects[0].top - sourceRects[0].top
-        utensil.animate([{ transform: 'translate(0, 0) rotate(0deg)' }, { transform: `translate(${dx / 2}px, ${dy / 2 - 45}px) rotate(-8deg)`, offset: .5 }, { transform: `translate(${dx}px, ${dy}px) rotate(7deg)` }], { duration: 330, delay: (amount - 1) * 55, easing: 'ease-in-out', fill: 'forwards' })
-        schedule(() => utensil.remove(), 350 + (amount - 1) * 55)
+        if (bowlRect && sourceShapeRect) {
+          utensil.style.left = `${scooperRect.left + sourceShapeRect.left + sourceShapeRect.width / 2 - (bowlRect.left + bowlRect.width / 2)}px`
+          utensil.style.top = `${scooperRect.top + sourceShapeRect.bottom - bowlRect.top}px`
+        }
+        utensil.animate([{ transform: 'translate(0, 0)' }, { transform: `translate(${dx / 2}px, ${dy / 2 - 45}px)`, offset: .5 }, { transform: `translate(${dx}px, ${dy}px)` }], { duration: 330, easing: 'ease-in-out', fill: 'forwards' })
+        schedule(() => utensil.remove(), 350)
       }
       sourceRects.forEach((rect, i) => {
         const targetElement = targets[i]
@@ -211,7 +227,7 @@ export default function App() {
     </header>
     {!playing ? <section className="menu-panel" aria-label="Welcome to Scoop Sort">
       <div className="menu-kicker">✦ &nbsp; WELCOME TO THE SCOOP SHOP &nbsp; ✦</div><div className="shop-sign" aria-hidden="true"><span>FRESHLY SCOOPED</span><strong>OPEN DAILY</strong><span>✦ &nbsp; MADE WITH JOY &nbsp; ✦</span></div>
-      <div className="menu-art" aria-hidden="true"><span className="menu-sparkle menu-sparkle-one">✦</span><span className="menu-sparkle menu-sparkle-two">✧</span><span className="menu-sparkle menu-sparkle-three"><Icon name="sparkle" size={26}/></span><div className="menu-cone"><span className="menu-waffle"/><Scoop flavor={2} className="menu-scoop menu-scoop-bottom"/><Scoop flavor={3} className="menu-scoop menu-scoop-middle"/><Scoop flavor={0} className="menu-scoop menu-scoop-top"/><span className="menu-cherry"/></div></div>
+      <div className="menu-art" aria-hidden="true"><span className="menu-sparkle menu-sparkle-one">✦</span><span className="menu-sparkle menu-sparkle-two">✧</span><span className="menu-sparkle menu-sparkle-three"><Icon name="sparkle" size={26}/></span><div className="menu-cone"><span className="menu-waffle"/><Scoop flavor={2} className="menu-scoop menu-scoop-bottom"/><Scoop flavor={3} className="menu-scoop menu-scoop-middle"/><Scoop flavor={0} className="menu-scoop menu-scoop-top"/><Cherry className="menu-cherry"/></div></div>
       <div className="menu-copy"><span className="menu-pill">YOUR HAPPY LITTLE PUZZLE</span><h1>A little scoop<br/>of <em>happiness.</em></h1><p>Sort the scoops, make perfect cones, and enjoy a little moment just for you.</p></div>
       <div className="menu-actions"><button className="primary-button menu-play" onClick={() => { buttonAction(); setPlaying(true); setAnnouncement(`Level ${save.level} ready.`) }}>Continue <span>→</span></button><button className="menu-new-game" onClick={() => { if (save.moves > 0 || save.level > 1 || won) { buttonAction(); setConfirmNewGame(true) } else startNewGame() }}>New Game</button></div>
       <div className="menu-how"><div>Pick a cone</div><b>→</b><div>Match scoops</div><b>→</b><div>Make a cone!</div></div>
@@ -227,8 +243,8 @@ export default function App() {
             return <button key={index} data-cone={index} className={`cone-button ${selected === index ? 'selected' : ''} ${valid ? 'valid-target' : ''} ${shaking === index ? 'shake' : ''}`} onClick={() => handleCone(index)} aria-label={`Cone ${index + 1}: ${cone.length ? cone.map(f => FLAVORS[f].name).join(', ') + ', bottom to top' : 'empty'}${selected === index ? ', selected' : ''}`}>
               <span className="cone-art"><span className="waffle"/><span className="cone-rim" aria-hidden="true"><span className="cone-opening"/></span>
                 {cone.map((flavor, scoopIndex) => <Scoop key={scoopIndex} flavor={flavor} className={`${scoopIndex === cone.length - 1 ? 'top-scoop' : ''} ${scoopIndex >= cone.length - run ? 'lifted' : ''}`} style={{ bottom: `calc(var(--scoop-size) * ${.92 + scoopIndex * .42})`, zIndex: 5 + scoopIndex, visibility: hidden?.cone === index && scoopIndex >= hidden.from ? 'hidden' : 'visible' }} />)}
-                {selected === index && <span className="scooper-holder" style={{ bottom: `calc(var(--scoop-size) * ${.92 + (cone.length - run) * .42 - .20})` }}><Scooper className="selected-scooper" /></span>}
-                {isCompleteCone(cone) && <span className="cherry" style={{ bottom: `calc(var(--scoop-size) * ${.92 + 3 * .42 + .64})` }} />}
+                {selected === index && <span className="scooper-holder" style={{ bottom: `calc(var(--scoop-size) * ${.92 + (cone.length - run) * .42 - .26})` }}><Scooper className="selected-scooper" /></span>}
+                {isCompleteCone(cone) && <Cherry className="cherry" style={{ bottom: `calc(var(--scoop-size) * ${.92 + 3 * .42 + .59})` }} />}
               </span>
             </button>
           })}

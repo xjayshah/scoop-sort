@@ -172,6 +172,7 @@ try {
     return urls
   })
   assert.ok(cached.includes(`${base}index.html`) && cached.includes(`${base}manifest.webmanifest`) && cached.some(path => path.startsWith(`${base}assets/`) && path.endsWith('.js')), 'application shell must be precached')
+  for (const name of ['pickup', 'landing', 'invalid', 'click', 'win']) assert.ok(cached.some(path => path.includes(`/assets/${name}-`) && path.endsWith('.mp3')), `${name} sound must be precached`)
   const worker = await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.ready
     return { scope: registration.scope, script: registration.active?.scriptURL, controller: navigator.serviceWorker.controller?.scriptURL }
@@ -180,6 +181,25 @@ try {
   assert.ok(sameOriginUrls.every(request => new URL(request).pathname.startsWith(base)), `root-absolute request: ${sameOriginUrls.join(', ')}`)
   assert.deepEqual(badRequests, [])
   output.push('Service-worker registration, control, subpath requests and 404 fallback: OK')
+
+  const audioContext = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
+  const audioPage = await audioContext.newPage()
+  await audioPage.addInitScript(() => {
+    window.__audioStarts = 0
+    const original = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (...args) { window.__audioStarts++; return original.apply(this, args) }
+  })
+  await audioPage.goto(url)
+  await audioPage.evaluate(() => navigator.serviceWorker.ready)
+  await audioPage.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  await audioContext.setOffline(true)
+  await audioPage.reload()
+  await audioPage.getByRole('button', { name: 'Continue' }).click()
+  await audioPage.waitForFunction(() => window.__audioStarts > 0)
+  const offlineSamples = await audioPage.evaluate(() => performance.getEntriesByType('resource').filter(entry => /\/(pickup|landing|invalid|click|win)-[^/]+\.mp3/.test(entry.name)).map(entry => entry.name))
+  assert.equal(offlineSamples.length, 5, 'all sound samples should load on first gesture while offline')
+  await audioContext.close()
+  output.push('Offline first-gesture MP3 decoding and playback: OK')
 
   // Solve a generated level completely offline, then verify persisted progression.
   const generated = generateLevel(1)

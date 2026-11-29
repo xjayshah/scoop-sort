@@ -21,18 +21,13 @@ try {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true })
   const page = await context.newPage()
   await page.addInitScript(() => {
-    window.__plopNoiseStarts = 0
-    window.__wetFilters = 0
+    window.__sampleStarts = 0
+    window.__oscillatorStarts = []
     const start = AudioBufferSourceNode.prototype.start
-    const createFilter = AudioContext.prototype.createBiquadFilter
-    AudioContext.prototype.createBiquadFilter = function (...args) {
-      const filter = createFilter.apply(this, args)
-      const startFrequency = filter.frequency.exponentialRampToValueAtTime.bind(filter.frequency)
-      filter.frequency.exponentialRampToValueAtTime = (...values) => { if (filter.type === 'bandpass') window.__wetFilters++; return startFrequency(...values) }
-      return filter
-    }
+    const oscillatorStart = OscillatorNode.prototype.start
+    OscillatorNode.prototype.start = function (...args) { window.__oscillatorStarts.push(args[0] ?? 0); return oscillatorStart.apply(this, args) }
     AudioBufferSourceNode.prototype.start = function (...args) {
-      window.__plopNoiseStarts++
+      window.__sampleStarts++
       return start.apply(this, args)
     }
   })
@@ -40,7 +35,7 @@ try {
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(origin)
   await page.getByRole('heading', { name: /a little scoop/i }).waitFor()
-  assert.equal(await page.locator('.menu-cherry').evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(38, 25, 26)', 'menu cherry should have a dark outline')
+  assert.equal(await page.locator('.menu-cherry .cherry-art path[fill="#ed3151"]').getAttribute('stroke'), '#26191a', 'menu cherry should have a dark outline')
   assert.equal(await page.locator('.menu-sparkle-three svg').count(), 1, 'green menu sparkle should use an SVG instead of an emoji glyph')
   assert.match(await page.locator('.app-shell').evaluate(el => getComputedStyle(el).backgroundImage), /^repeating-linear-gradient\(90deg/, 'page should have vertical stripes')
   assert.equal(await page.locator('.menu-panel').evaluate(el => getComputedStyle(el).backgroundImage), 'none', 'menu should not introduce a separate background')
@@ -99,6 +94,10 @@ try {
   assert.match(buttonStyle, /linear-gradient/, 'game buttons should use the pink gradient')
   assert.equal(await page.locator('.controls .control-button').last().evaluate(button => getComputedStyle(button).backgroundImage), buttonStyle)
   assert.equal(await page.locator('.board-area').evaluate(el => getComputedStyle(el).backgroundImage), 'none', 'board should use the page background')
+  const scrollIndicators = await page.locator('.board-area').evaluate(el => ({ standard: getComputedStyle(el).scrollbarWidth, webkit: getComputedStyle(el, '::-webkit-scrollbar').display, overflow: getComputedStyle(el).overflowY }))
+  assert.equal(scrollIndicators.standard, 'none', 'selection must not flash scroll indicators')
+  assert.equal(scrollIndicators.webkit, 'none', 'WebKit scroll indicators must remain hidden during selection')
+  assert.equal(scrollIndicators.overflow, 'auto', 'board must still scroll when necessary')
   assert.equal(await page.locator('.game-panel').evaluate(el => getComputedStyle(el).backgroundImage), 'none', 'game should use the page background')
   await page.setViewportSize({ width: 768, height: 1024 })
   await page.waitForTimeout(200)
@@ -169,8 +168,37 @@ try {
   }
   const move = findMove(initial.board)
   assert.ok(move)
+  await page.waitForFunction(() => performance.getEntriesByType('resource').filter(entry => /\/(pickup|landing|invalid|click|win)-[^/]+\.mp3/.test(entry.name)).length === 5)
+  const audioBeforePickup = await page.evaluate(() => window.__sampleStarts)
   await page.locator(`[data-cone="${move.from}"]`).click()
+  await page.waitForFunction(count => window.__sampleStarts > count, audioBeforePickup)
   assert.equal(await page.locator(`[data-cone="${move.from}"] .selected-scooper`).count(), 1, 'selection should show the scooper')
+  for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1024, height: 768 }]) {
+    await page.setViewportSize(viewport)
+    for (const index of [0, 1, 2, 3, 4]) {
+      const contents = await page.locator(`[data-cone="${index}"] .scoop`).count()
+      if (!contents) continue
+      await page.evaluate(index => { const cone = document.querySelector(`[data-cone="${index}"]`); if (cone.classList.contains('selected')) cone.click() }, index)
+      await page.locator(`[data-cone="${index}"]`).click()
+      const indicator = await page.locator('.board-area').evaluate(el => ({ standard: getComputedStyle(el).scrollbarWidth, webkit: getComputedStyle(el, '::-webkit-scrollbar').display }))
+      assert.equal(indicator.standard, 'none'); assert.equal(indicator.webkit, 'none')
+      await page.locator(`[data-cone="${index}"]`).click()
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  const overflowFixture = await page.locator('.board-area').evaluate(el => {
+    const marker = document.createElement('div')
+    marker.style.cssText = 'position:absolute;width:1px;height:1px;left:0;top:2000px'
+    el.style.position = 'relative'; el.appendChild(marker)
+    const canScroll = el.scrollHeight > el.clientHeight
+    el.scrollTop = el.scrollHeight
+    const scrolled = el.scrollTop > 0
+    marker.remove(); el.style.removeProperty('position'); el.scrollTop = 0
+    return { canScroll, scrolled }
+  })
+  assert.ok(overflowFixture.canScroll && overflowFixture.scrolled, 'hiding scroll indicators must not disable overflow scrolling')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.locator(`[data-cone="${move.from}"]`).click()
   assert.ok(await page.locator('.valid-target').count() > 0, 'possible moves should be shown by default')
   const hintsToggle = page.getByRole('checkbox', { name: 'Show possible moves' })
   await hintsToggle.uncheck()
@@ -182,25 +210,42 @@ try {
   await page.waitForTimeout(360)
   const pickupGeometry = await page.locator(`[data-cone="${move.from}"]`).evaluate(cone => {
     const scoops = [...cone.querySelectorAll('.lifted')]
-    const bottomScoop = scoops[0].getBoundingClientRect()
-    const scooper = cone.querySelector('.selected-scooper').getBoundingClientRect()
-    return { scoopBottom: bottomScoop.bottom, scooperTop: scooper.top, scooperBottom: scooper.bottom }
+    const bottomScoop = scoops[0].querySelector('.scoop-shape').getBoundingClientRect()
+    const bowl = cone.querySelector('.scooper-bowl').getBoundingClientRect()
+    return { scoopBottom: bottomScoop.bottom, scoopCenter: bottomScoop.left + bottomScoop.width / 2, bowlTop: bowl.top, bowlBottom: bowl.bottom, bowlCenter: bowl.left + bowl.width / 2, scoopWidth: bottomScoop.width }
   })
-  assert.ok(pickupGeometry.scooperTop <= pickupGeometry.scoopBottom && pickupGeometry.scooperBottom >= pickupGeometry.scoopBottom, 'scooper should sit beneath the selected scoops')
+  assert.ok(Math.abs(pickupGeometry.bowlCenter - pickupGeometry.scoopCenter) < pickupGeometry.scoopWidth * .12, 'scooper bowl should be centered under the selected scoop')
+  assert.ok(Math.abs(pickupGeometry.bowlTop - pickupGeometry.scoopBottom) < pickupGeometry.scoopWidth * .12, `selected scoop should rest on the bowl: ${JSON.stringify(pickupGeometry)}`)
+  for (const viewport of [{ width: 768, height: 1024 }, { width: 1024, height: 768 }]) {
+    await page.setViewportSize(viewport); await page.waitForTimeout(500)
+    const alignment = await page.locator(`[data-cone="${move.from}"]`).evaluate(cone => {
+      const scoop = cone.querySelector('.lifted .scoop-shape').getBoundingClientRect()
+      const bowl = cone.querySelector('.scooper-bowl').getBoundingClientRect()
+      return { deltaX: Math.abs(scoop.left + scoop.width / 2 - bowl.left - bowl.width / 2), deltaY: Math.abs(scoop.bottom - bowl.top), width: scoop.width }
+    })
+    assert.ok(alignment.deltaX < alignment.width * .12 && alignment.deltaY < alignment.width * .12, `scoop should rest on utensil at ${viewport.width}x${viewport.height}: ${JSON.stringify(alignment)}`)
+  }
+  await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(200)
   await page.screenshot({ path: join(tmpdir(), 'scoop-sort-scooper.png') })
   await page.locator(`[data-cone="${move.from}"]`).click()
   assert.equal(await page.locator('.selected-scooper').count(), 0, 'cancelling selection should remove the scooper')
   await page.locator(`[data-cone="${move.from}"]`).click()
+  const audioBeforeLanding = await page.evaluate(() => window.__sampleStarts)
   await page.locator(`[data-cone="${move.to}"]`).click()
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).moves === 1)
   assert.equal(await page.locator('.flying-scooper').count(), 1, 'scooper should travel with the scoops')
+  const flightAlignment = await page.evaluate(() => {
+    const scoop = document.querySelector('.flying-scoop .scoop-shape').getBoundingClientRect()
+    const bowl = document.querySelector('.flying-scooper .scooper-bowl').getBoundingClientRect()
+    return { deltaX: Math.abs(scoop.left + scoop.width / 2 - bowl.left - bowl.width / 2), deltaY: Math.abs(scoop.bottom - bowl.top), width: scoop.width }
+  })
+  assert.ok(flightAlignment.deltaX < flightAlignment.width * .12 && flightAlignment.deltaY < flightAlignment.width * .12, `scoop should stay on utensil during flight: ${JSON.stringify(flightAlignment)}`)
   await page.waitForTimeout(700)
   assert.equal(await page.locator('.flying-scooper').count(), 0, 'scooper should be removed after landing')
   const afterMove = await readSave()
   assert.equal(afterMove.tutorialSeen, true)
   assert.equal(afterMove.showPossibleMoves, false, 'moves must remain legal with hints disabled')
-  assert.ok(await page.evaluate(() => window.__plopNoiseStarts > 0), 'landing should trigger the synthesized plop noise')
-  assert.ok(await page.evaluate(() => window.__wetFilters > 0), 'landing should use the wet filtered-noise sound')
+  assert.ok(await page.evaluate(count => window.__sampleStarts > count, audioBeforeLanding), 'landing should play the decoded audio sample')
   await page.getByRole('button', { name: 'Main Menu' }).click()
   assert.deepEqual((await readSave()).board, afterMove.board, 'returning to menu must preserve the board')
   await page.getByRole('button', { name: 'New Game' }).click()
@@ -222,11 +267,11 @@ try {
   assert.deepEqual((await readSave()).board, initial.board)
   await page.getByRole('button', { name: /sound on/i }).click()
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).muted)
-  const plopsBeforeMutedMove = await page.evaluate(() => window.__plopNoiseStarts)
+  const plopsBeforeMutedMove = await page.evaluate(() => window.__sampleStarts)
   await page.locator(`[data-cone="${move.from}"]`).click()
   await page.locator(`[data-cone="${move.to}"]`).click()
   await page.waitForTimeout(700)
-  assert.equal(await page.evaluate(() => window.__plopNoiseStarts), plopsBeforeMutedMove, 'muted landings must not play audio')
+  assert.equal(await page.evaluate(() => window.__sampleStarts), plopsBeforeMutedMove, 'muted landings must not play audio')
   await page.getByRole('button', { name: 'Restart' }).click()
   assert.deepEqual((await readSave()).board, initial.initialBoard)
 
@@ -279,11 +324,29 @@ try {
 
   const restarted = await readSave()
   const split = [[0, 0], [0, 0], [1, 1, 1, 1], [2, 2, 2, 2], []]
-  const fixture = { ...restarted, board: split, initialBoard: split, moves: 0, history: [], levelServed: 0, totalScoopsServed: 0 }
+  const fixture = { ...restarted, board: split, initialBoard: split, moves: 0, history: [], levelServed: 0, totalScoopsServed: 0, muted: false }
   await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), fixture)
   await page.reload()
   await page.getByRole('button', { name: 'Continue' }).click()
-  assert.equal(await page.locator('.cherry').first().evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(38, 25, 26)', 'served cherry should have a dark outline')
+  assert.equal(await page.locator('.cherry .cherry-art path[fill="#ed3151"]').first().getAttribute('stroke'), '#26191a', 'served cherry should have a dark outline')
+  const cherryGeometry = await page.locator('[data-cone="2"]').evaluate(cone => {
+    const scoop = cone.querySelector('.top-scoop .scoop-shape').getBoundingClientRect()
+    const cherry = cone.querySelector('.cherry-art path[fill="#ed3151"]').getBoundingClientRect()
+    return { scoopTop: scoop.top, scoopWidth: scoop.width, scoopCenter: scoop.left + scoop.width / 2, cherryBottom: cherry.bottom, cherryCenter: cherry.left + cherry.width / 2, cherryWidth: cherry.width }
+  })
+  assert.ok(Math.abs(cherryGeometry.cherryCenter - cherryGeometry.scoopCenter) < cherryGeometry.scoopWidth * .1, 'cherry should be centered on the scoop')
+  assert.ok(Math.abs(cherryGeometry.cherryBottom - cherryGeometry.scoopTop) < cherryGeometry.scoopWidth * .1, `cherry should sit on the scoop: ${JSON.stringify(cherryGeometry)}`)
+  await page.screenshot({ path: join(tmpdir(), 'scoop-sort-cherry.png') })
+  for (const viewport of [{ width: 768, height: 1024 }, { width: 1024, height: 768 }]) {
+    await page.setViewportSize(viewport); await page.waitForTimeout(500)
+    const alignment = await page.locator('[data-cone="2"]').evaluate(cone => {
+      const scoop = cone.querySelector('.top-scoop .scoop-shape').getBoundingClientRect()
+      const cherry = cone.querySelector('.cherry-art path[fill="#ed3151"]').getBoundingClientRect()
+      return { deltaX: Math.abs(scoop.left + scoop.width / 2 - cherry.left - cherry.width / 2), deltaY: Math.abs(scoop.top - cherry.bottom), width: scoop.width }
+    })
+    assert.ok(alignment.deltaX < alignment.width * .1 && alignment.deltaY < alignment.width * .1, `cherry should sit on scoop at ${viewport.width}x${viewport.height}: ${JSON.stringify(alignment)}`)
+  }
+  await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(200)
   assert.equal(await page.locator('.modal').count(), 0, 'split flavours must not count as a win')
   const emptyOpening = page.locator('[data-cone="4"] .cone-opening')
   assert.equal(await emptyOpening.isVisible(), true, 'empty cone opening must be visible')
@@ -294,6 +357,9 @@ try {
   await page.locator('[data-cone="0"]').click()
   await page.locator('[data-cone="1"]').click()
   await page.getByRole('heading', { name: 'Level 1 cleared!' }).waitFor()
+  const chimeTimes = (await page.evaluate(() => window.__oscillatorStarts)).slice(-2)
+  assert.equal(chimeTimes.length, 2, 'cone-completion chime should still use two synthesized notes')
+  assert.ok(Math.abs(chimeTimes[1] - chimeTimes[0] - .12) < .03, 'completion chime note timing should remain unchanged')
   const winButtonStyles = await page.getByRole('dialog').locator('button').evaluateAll(buttons => buttons.map(button => getComputedStyle(button).backgroundImage))
   assert.equal(winButtonStyles.length, 3)
   assert.ok(winButtonStyles.every(style => style === buttonStyle), 'all level-complete buttons should use the same pink gradient')
@@ -359,7 +425,7 @@ try {
 
   let firstDifficultyRoll = true
   const large = generateLevel(500, () => { if (firstDifficultyRoll) { firstDifficultyRoll = false; return .999 } return Math.random() }).board
-  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, level: 200, board: large, initialBoard: large })
+  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, level: 200, board: large, initialBoard: large, muted: true })
   await page.reload()
   await page.getByRole('button', { name: 'Continue' }).click()
   assert.equal(await page.locator('[data-cone]').count(), 14)
@@ -414,7 +480,7 @@ try {
   assert.equal((await readSave()).muted, true)
   assert.equal((await readSave()).showPossibleMoves, false, 'hint preference must persist offline')
   const easyLate = generateLevel(1).board
-  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, level: 500, board: easyLate, initialBoard: easyLate })
+  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, level: 500, board: easyLate, initialBoard: easyLate, muted: true })
   await page.reload()
   await page.getByRole('button', { name: 'Continue' }).click()
   assert.equal(await page.locator('[data-cone]').count(), 5, 'late levels can contain easier boards')

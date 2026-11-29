@@ -44,6 +44,7 @@ function spaFallback(): Plugin {
 
 export default defineConfig(({ command }) => ({
   base: command === 'serve' && process.env.NODE_ENV !== 'production' ? '/' : `/${repositoryName()}/`,
+  build: { assetsInlineLimit: 0 },
   plugins: [
     react(),
     VitePWA({
@@ -61,7 +62,7 @@ export default defineConfig(({ command }) => ({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,woff2}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,woff2,mp3}'],
         globIgnores: ['**/404.html'],
         cleanupOutdatedCaches: true, clientsClaim: true, skipWaiting: true,
         navigateFallback: 'index.html',
