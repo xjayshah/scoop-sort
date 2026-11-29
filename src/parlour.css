@@ -1,0 +1,140 @@
+/* A small, old-fashioned ice cream counter. */
+.app-shell {
+  background-color: #fff1df;
+  background-image: repeating-linear-gradient(90deg, #fff8e9 0 34px, #fbe8d8 34px 68px);
+}
+.awning {
+  height: 40px;
+  background: repeating-linear-gradient(90deg, #e77f91 0 45px, #fff7e8 45px 90px);
+  border-bottom: 2px solid #bd6b70;
+}
+.awning:after {
+  top: calc(100% - 1px);
+  background: radial-gradient(ellipse 22.5px 13px at 22.5px 0, #e77f91 98%, transparent 100%), radial-gradient(ellipse 22.5px 13px at 67.5px 0, #fff7e8 98%, transparent 100%);
+  background-size: 90px 13px;
+}
+.brand-icon { background: #ffe3dc; border-color: #e9b8a5; }
+.brand-title { color: #653b32; }
+.brand-subtitle, .outside-footer { color: #9c7561; }
+.game-panel, .menu-panel {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.game-panel:before, .menu-panel:after {
+  content: none;
+}
+.panel-top h1, .menu-copy h1, .modal h2 { color: #633c32; }
+.eyebrow, .menu-kicker { color: #b46f60; }
+.hud {
+  background: #f9ebd8;
+  border: 1px solid #e9cbb1;
+  box-shadow: inset 0 1px 0 #fffdf4;
+}
+.hud-icon { color: #b66069; background: #f7d6cd; }
+.board-heading { color: #99715d; }
+.board-area {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  margin-top: 8px;
+}
+.bottom-area { border-top: 3px double #e8cbb0; }
+.hint { color: #936b59; }
+.control-button, .sound-button {
+  color: #815849;
+  background: linear-gradient(#fffdf5, #f9e8d9);
+  border-color: #dfbca6;
+  box-shadow: 0 4px 0 #dfb69f;
+}
+.primary-button { background: linear-gradient(#ee98a5, #e57889); border-color: #c86576; box-shadow: 0 5px 0 #c86576; }
+.modal { border-color: #e8c8ae; background: #fffaf0; }
+.menu-actions { display: flex; flex-direction: column; align-items: center; width: min(100%, 300px); gap: 12px; margin-top: 22px; }
+.menu-actions .menu-play { width: 100%; margin: 0; }
+.menu-new-game { width: 100%; min-height: 44px; border: 1px solid #dfbca6; border-radius: 13px; background: #fff8ec; box-shadow: 0 4px 0 #dfb69f; color: #815849; font-size: 14px; font-weight: 900; }
+.menu-new-game:active { transform: translateY(3px); box-shadow: none; }
+.modal-links { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 20px; }
+.controls .control-button { min-width: 0; width: 120px; }
+.shop-sign {
+  position: absolute;
+  top: 15%; right: 6%;
+  width: 80px; height: 78px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  background: #d9ead8; color: #5c8772;
+  border: 2px solid #8fbda6; border-radius: 5px;
+  box-shadow: inset 0 0 0 3px #eef7e8;
+  transform: rotate(7deg);
+}
+.shop-sign:before { content: ''; position: absolute; width: 25px; height: 13px; border: 1px solid #a77f69; border-bottom: 0; border-radius: 50% 50% 0 0; bottom: 100%; left: 26px; }
+.shop-sign span { font-size: 6px; letter-spacing: .7px; font-weight: 900; }
+.shop-sign strong { font: 800 13px/1 'Baloo 2', system-ui, sans-serif; }
+.counter-stamp { flex: none; width: 48px; height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 2px solid #e8b6a1; border-radius: 50%; color: #cb8b75; transform: rotate(10deg); }
+.counter-stamp span { font-size: 7px; font-weight: 900; letter-spacing: .6px; line-height: 1; }
+.counter-stamp strong { font-size: 14px; line-height: 1; }
+
+/* The scoop slides under the selected run and lifts it once, rather than bobbing. */
+.cone-art .lifted { transform: translateY(calc(var(--scoop-size) * -.18)); animation: scoop-lift .32s cubic-bezier(.2,.75,.25,1) both; }
+.scooper-holder {
+  position: absolute;
+  left: -12%;
+  width: 150%;
+  height: calc(var(--scoop-size) * .55);
+  z-index: 15;
+  pointer-events: none;
+  animation: scooper-pickup .32s cubic-bezier(.2,.75,.25,1) both;
+}
+.scooper { display: block; width: 100%; height: 100%; overflow: visible; }
+.flying-scooper { position: fixed; z-index: 40; pointer-events: none; }
+@keyframes scoop-lift {
+  0%, 35% { transform: translateY(0); }
+  100% { transform: translateY(calc(var(--scoop-size) * -.18)); }
+}
+@keyframes scooper-pickup {
+  0% { opacity: 0; transform: translate(calc(var(--scoop-size) * .3), calc(var(--scoop-size) * -.08)) rotate(-18deg); }
+  40% { opacity: 1; transform: translate(0, 0) rotate(0); }
+  100% { opacity: 1; transform: translateY(calc(var(--scoop-size) * -.18)); }
+}
+@media (max-width: 600px) { .shop-sign { right: 5%; width: 61px; height: 60px; }.shop-sign:before { left: 16px; }.shop-sign strong { font-size: 10px; }.shop-sign span { font-size: 5px; }.counter-stamp { width: 40px; height: 40px; } }
+@media (max-width: 400px) { .controls { gap: 6px; }.controls .control-button { width: auto; flex: 1; font-size: 11px; gap: 4px; } }
+@media (min-width: 700px) and (min-height: 700px) {
+  .game-panel { width: min(100%, 1040px); }
+  .header { width: min(100%, 1040px); }
+  .cone-grid { justify-content: space-evenly; }
+  .menu-panel { width: min(100%, 1040px); }
+  .menu-kicker { font-size: 12px; letter-spacing: 2.5px; }
+  .menu-art { --scoop-size: clamp(105px, 13vh, 150px); margin: 12px 0 20px; }
+  .menu-copy { max-width: 560px; }
+  .menu-copy h1 { font-size: clamp(46px, 6vw, 68px); }
+  .menu-copy p { max-width: 460px; font-size: 17px; }
+  .menu-pill { font-size: 11px; padding: 8px 14px; }
+  .menu-actions { width: min(100%, 420px); gap: 16px; margin-top: 28px; }
+  .menu-actions .menu-play, .menu-new-game { min-height: 56px; font-size: 17px; }
+  .menu-how { gap: 20px; margin-top: 30px; font-size: 14px; }
+  .menu-how div span { width: 30px; height: 30px; }
+  .menu-note { position: static; margin-top: 18px; font-size: 10px; }
+}
+@media (min-width: 700px) and (min-height: 700px) and (orientation: landscape) {
+  .game-panel .panel-top, .game-panel .board-heading, .game-panel .panel-footer { display: none; }
+  .game-panel .hud { margin-top: 0; }
+  .menu-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: 1fr auto auto 1fr;
+    column-gap: clamp(24px, 4vw, 56px);
+    align-items: center;
+    justify-items: center;
+    padding: 42px 5% 52px;
+  }
+  .menu-art { --scoop-size: clamp(120px, 17vh, 165px); grid-column: 1; grid-row: 1 / 5; margin: 0; }
+  .menu-copy { grid-column: 2; grid-row: 2; align-self: end; }
+  .menu-actions { grid-column: 2; grid-row: 3; align-self: start; }
+  .menu-how { grid-column: 2; grid-row: 4; align-self: start; }
+  .menu-note { position: absolute; bottom: 18px; margin: 0; }
+  .shop-sign { top: 11%; right: 3%; }
+}
+@media (max-height: 650px) { .awning { height: 29px; }.shop-sign { top: 13%; }.board-area { margin-top: 4px; }.menu-actions { margin-top: 10px; gap: 6px; }.menu-actions .menu-play { margin: 0; }.menu-new-game { min-height: 38px; }.menu-how { margin-top: 10px; } }
+@media (prefers-reduced-motion: reduce) {
+  .cone-art .lifted { animation: none; transform: translateY(calc(var(--scoop-size) * -.12)); }
+  .scooper-holder { animation: none; transform: translateY(calc(var(--scoop-size) * -.12)); }
+}

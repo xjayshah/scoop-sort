@@ -1,0 +1,78 @@
+/* Flat, hand-drawn shapes: every scoop is one continuous wavy silhouette. */
+.scoop {
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  overflow: visible;
+}
+.cone-button { height: calc(var(--scoop-size) * 3.24) !important; }
+.cone-art { height: calc(var(--scoop-size) * 2.97) !important; }
+.scoop:before, .scoop:after { content: none !important; }
+.scoop-illustration {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.scoop-shape {
+  fill: var(--flavor);
+  stroke: #26191a;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+.scoop-highlight, .scoop-highlight-small, .scoop-glint {
+  fill: none;
+  stroke: #fff3df;
+  stroke-linecap: round;
+  opacity: .38;
+}
+.scoop-highlight { stroke-width: 7; }
+.scoop-highlight-small { stroke-width: 5; }
+.scoop-glint { stroke-width: 4; opacity: .48; }
+.scoop .topping { inset: 24% 27% 30%; opacity: .32; filter: none; }
+/* Only the exposed top has a large shine; buried scoops show their wavy skirt. */
+.cone-art .scoop:not(.top-scoop) .scoop-highlight,
+.menu-scoop:not(.menu-scoop-top) .scoop-highlight { display: none; }
+.menu-scoop-bottom { z-index: 5; }
+.menu-scoop-middle { z-index: 6; }
+.menu-scoop-top { z-index: 7; }
+.menu-cherry { z-index: 8; }
+.menu-art .menu-scoop-bottom { bottom: 26%; }
+.menu-art .menu-scoop-middle { bottom: 40%; }
+.menu-art .menu-scoop-top { bottom: 54%; }
+.menu-art .menu-cherry { top: 20%; }
+
+/* The inset waffle keeps the outline on all three sides, with a simple dark grid. */
+.waffle, .menu-waffle {
+  clip-path: polygon(1% 0, 99% 0, 55% 97%, 52% 100%, 48% 100%, 45% 97%) !important;
+  background: #26191a !important;
+  filter: none !important;
+}
+.waffle:before, .menu-waffle:before {
+  content: '';
+  position: absolute;
+  inset: max(2px, calc(var(--scoop-size) * .045));
+  clip-path: polygon(0 0, 100% 0, 54% 98%, 50% 100%, 46% 98%);
+  background:
+    repeating-linear-gradient(45deg, transparent 0 calc(var(--scoop-size) * .16), #362020 calc(var(--scoop-size) * .16) calc(var(--scoop-size) * .19), transparent calc(var(--scoop-size) * .19) calc(var(--scoop-size) * .3)),
+    repeating-linear-gradient(-45deg, transparent 0 calc(var(--scoop-size) * .16), #362020 calc(var(--scoop-size) * .16) calc(var(--scoop-size) * .19), transparent calc(var(--scoop-size) * .19) calc(var(--scoop-size) * .3)),
+    #f5b074;
+}
+.cone-rim {
+  left: 7% !important;
+  width: 86% !important;
+  bottom: calc(var(--scoop-size) * .93) !important;
+  height: calc(var(--scoop-size) * .19) !important;
+  border: max(1.5px, calc(var(--scoop-size) * .035)) solid #26191a !important;
+  border-radius: 50% !important;
+  background: #f5b074 !important;
+  box-shadow: none !important;
+}
+.cone-opening {
+  position: absolute;
+  inset: 15% 5% 25%;
+  border-radius: 50%;
+  background: #bc7648;
+  border: max(1px, calc(var(--scoop-size) * .018)) solid #804c33;
+}

@@ -1,0 +1,38 @@
+import { Board, CAPACITY, copyBoard, flavorCount, Snapshot } from './board.js'
+import { generateLevel } from './generator.js'
+
+export const STORAGE_KEY = 'scoop-sort-save-v1'
+export type Save = { version: 1; level: number; board: Board; initialBoard: Board; moves: number; history: Snapshot[]; totalScoopsServed: number; muted: boolean; tutorialSeen: boolean; levelServed: number }
+const integer = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0
+function validBoard(value: unknown, count: number): value is Board {
+  if (!Array.isArray(value) || value.length !== count + 2) return false
+  const totals = Array(count).fill(0)
+  for (const cone of value) {
+    if (!Array.isArray(cone) || cone.length > CAPACITY) return false
+    for (const flavor of cone) {
+      if (!integer(flavor) || flavor >= count) return false
+      totals[flavor]++
+    }
+  }
+  return totals.every(total => total === CAPACITY)
+}
+export function freshSave(level = 1, previous?: Save): Save {
+  const board = generateLevel(level).board
+  return { version: 1, level, board, initialBoard: copyBoard(board), moves: 0, history: [], totalScoopsServed: previous?.totalScoopsServed ?? 0, muted: previous?.muted ?? false, tutorialSeen: previous?.tutorialSeen ?? false, levelServed: 0 }
+}
+export function loadSave(): Save | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return null
+    const data: unknown = JSON.parse(raw)
+    if (!data || typeof data !== 'object') return null
+    const s = data as Save
+    if (s.version !== 1 || !integer(s.level) || s.level < 1 || !integer(s.moves) || !integer(s.totalScoopsServed) || !integer(s.levelServed) || typeof s.muted !== 'boolean' || typeof s.tutorialSeen !== 'boolean' || !Array.isArray(s.history)) return null
+    const count = flavorCount(s.level)
+    if (!validBoard(s.board, count) || !validBoard(s.initialBoard, count) || !s.history.every(item => item && integer(item.moves) && integer(item.levelServed) && integer(item.totalScoopsServed) && validBoard(item.board, count))) return null
+    return s
+  } catch { return null }
+}
+export function storeSave(save: Save) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(save)) } catch { /* Storage may be unavailable or full. */ }
+}

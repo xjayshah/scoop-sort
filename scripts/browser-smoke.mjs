@@ -1,0 +1,284 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { setTimeout as delay } from 'node:timers/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { chromium } from 'playwright'
+import { generateLevel } from '../.test-build/generator.js'
+import { isWon, move as applyMove } from '../.test-build/board.js'
+
+const origin = 'http://127.0.0.1:4173'
+const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', '4173', '--strictPort'], { stdio: 'ignore' })
+let browser
+try {
+  let ready = false
+  for (let i = 0; i < 80; i++) {
+    try { if ((await fetch(origin)).ok) { ready = true; break } } catch {}
+    await delay(200)
+  }
+  if (!ready) throw new Error('Preview server did not start')
+  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true })
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true })
+  const page = await context.newPage()
+  await page.addInitScript(() => {
+    window.__plopNoiseStarts = 0
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      window.__plopNoiseStarts++
+      return start.apply(this, args)
+    }
+  })
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto(origin)
+  await page.getByRole('heading', { name: /a little scoop/i }).waitFor()
+  assert.match(await page.locator('.app-shell').evaluate(el => getComputedStyle(el).backgroundImage), /^repeating-linear-gradient\(90deg/, 'page should have vertical stripes')
+  assert.equal(await page.locator('.menu-panel').evaluate(el => getComputedStyle(el).backgroundImage), 'none', 'menu should not introduce a separate background')
+  assert.equal(await page.locator('[data-cone]').count(), 0, 'game should not appear before starting')
+  await page.screenshot({ path: join(tmpdir(), 'scoop-sort-menu.png') })
+  for (const viewport of [{ width: 768, height: 1024 }, { width: 1024, height: 768 }, { width: 1024, height: 1366 }, { width: 1366, height: 1024 }]) {
+    await page.setViewportSize(viewport)
+    const menu = await page.locator('.menu-panel').evaluate(panel => {
+      const bounds = element => { const r = element.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height } }
+      return { panel: bounds(panel), art: bounds(panel.querySelector('.menu-art')), copy: bounds(panel.querySelector('.menu-copy')), actions: bounds(panel.querySelector('.menu-actions')), how: bounds(panel.querySelector('.menu-how')), note: bounds(panel.querySelector('.menu-note')), buttons: [...panel.querySelectorAll('button')].map(bounds) }
+    })
+    assert.ok(menu.panel.width >= Math.min(viewport.width * .9, 1040), 'tablet menu should use the screen width')
+    assert.ok(menu.art.width >= 260 && menu.actions.width >= 390, 'tablet menu artwork and buttons should be larger')
+    for (const item of [menu.art, menu.copy, menu.actions, menu.how, menu.note, ...menu.buttons]) {
+      assert.ok(item.left >= menu.panel.left && item.right <= menu.panel.right && item.top >= menu.panel.top && item.bottom <= menu.panel.bottom, `menu content must fit at ${viewport.width}x${viewport.height}: ${JSON.stringify(menu)}`)
+    }
+    if (viewport.width > viewport.height) assert.ok(menu.art.right < menu.copy.left, 'landscape menu should use a side-by-side layout')
+    assert.ok(menu.note.top >= menu.how.bottom || menu.note.bottom <= menu.how.top, 'menu note must not overlap the instructions')
+    assert.ok(menu.buttons.every(button => button.height >= 44), 'menu buttons must remain tappable')
+    await page.screenshot({ path: join(tmpdir(), `scoop-sort-menu-${viewport.width}x${viewport.height}.png`) })
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'New Game' }).click()
+  await page.locator('[data-cone]').first().waitFor()
+  assert.equal(await page.locator('.board-area').evaluate(el => getComputedStyle(el).backgroundImage), 'none', 'board should use the page background')
+  assert.equal(await page.locator('.game-panel').evaluate(el => getComputedStyle(el).backgroundImage), 'none', 'game should use the page background')
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await page.waitForTimeout(200)
+  const firstLevelTablet = await page.locator('.cone-grid').evaluate(grid => ({
+    scoop: parseFloat(getComputedStyle(grid).getPropertyValue('--scoop-size')),
+    cones: [...grid.querySelectorAll('[data-cone]')].map(cone => {
+      const r = cone.getBoundingClientRect(), board = grid.parentElement.getBoundingClientRect()
+      return { fits: r.left >= board.left && r.right <= board.right && r.top >= board.top && r.bottom <= board.bottom, width: r.width, height: r.height }
+    }),
+  }))
+  assert.ok(firstLevelTablet.scoop >= 100, `early-level tablet scoops should use the available space: ${firstLevelTablet.scoop}px`)
+  assert.ok(firstLevelTablet.cones.every(cone => cone.fits && cone.width >= 44 && cone.height >= 44), 'tablet cones must fit inside the board and remain tappable')
+  await page.screenshot({ path: join(tmpdir(), 'scoop-sort-ipad-portrait.png') })
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.waitForTimeout(200)
+  const landscapeTabletScoop = await page.locator('.cone-grid').evaluate(grid => parseFloat(getComputedStyle(grid).getPropertyValue('--scoop-size')))
+  assert.ok(landscapeTabletScoop >= 100, `landscape tablet scoops should use the available space: ${landscapeTabletScoop}px`)
+  const landscapeTabletFits = await page.locator('[data-cone]').evaluateAll(cones => cones.every(cone => {
+    const r = cone.getBoundingClientRect(), board = cone.closest('.board-area').getBoundingClientRect()
+    return r.left >= board.left && r.right <= board.right && r.top >= board.top && r.bottom <= board.bottom && r.width >= 44 && r.height >= 44
+  }))
+  assert.ok(landscapeTabletFits, 'landscape tablet cones must fit inside the board')
+  await page.screenshot({ path: join(tmpdir(), 'scoop-sort-ipad-landscape.png') })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.waitForTimeout(200)
+  const readSave = () => page.evaluate(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')))
+  const assertNoGroundShadows = async () => {
+    assert.equal(await page.locator('.cone-shadow').count(), 0, 'cones should not have ground shadows')
+  }
+  const initial = await readSave()
+  assert.equal(initial.level, 1)
+  assert.equal(await page.locator('[data-cone]').count(), 5)
+  await assertNoGroundShadows()
+
+  const geometry = await page.locator('[data-cone]').evaluateAll(cones => cones.map(cone => {
+    const rimElement = cone.querySelector('.cone-rim')
+    const rim = rimElement.getBoundingClientRect()
+    const waffle = cone.querySelector('.waffle').getBoundingClientRect()
+    const opening = cone.querySelector('.cone-opening')
+    const button = cone.getBoundingClientRect()
+    const scoops = [...cone.querySelectorAll('.scoop')].map(scoop => {
+      const rect = scoop.getBoundingClientRect()
+      const shape = scoop.querySelector('.scoop-shape').getBoundingClientRect()
+      return { top: rect.top, bottom: rect.bottom, height: rect.height, shapeBottom: shape.bottom }
+    })
+    return { rimTop: rim.top, rimBottom: rim.bottom, rimLeft: rim.left, rimRight: rim.right, rimVisible: getComputedStyle(rimElement).visibility === 'visible', openingVisible: getComputedStyle(opening).visibility === 'visible', waffleTop: waffle.top, waffleLeft: waffle.left, waffleRight: waffle.right, scoops, button: { left: button.left, right: button.right, top: button.top, bottom: button.bottom, width: button.width, height: button.height } }
+  }))
+  for (const cone of geometry) {
+    assert.ok(cone.button.left >= 0 && cone.button.right <= 390 && cone.button.top >= 0 && cone.button.bottom <= 844 && cone.button.width >= 44, 'cone must fit on phone')
+    assert.ok(cone.rimVisible && cone.rimTop < cone.waffleTop && cone.rimBottom > cone.waffleTop, 'rim should connect to the cone opening')
+    assert.ok(Math.abs(cone.rimLeft - cone.waffleLeft) < 2 && Math.abs(cone.rimRight - cone.waffleRight) < 2, 'rim should align with the waffle')
+    if (cone.scoops.length) assert.ok(cone.scoops[0].shapeBottom >= cone.rimTop && cone.scoops[0].shapeBottom <= cone.rimBottom + 2, 'bottom scoop should visibly overlap the cone rim')
+    else assert.ok(cone.openingVisible, 'empty cones should show their opening')
+    for (let i = 1; i < cone.scoops.length; i++) {
+      const spacing = cone.scoops[i - 1].top - cone.scoops[i].top
+      assert.ok(spacing >= cone.scoops[i].height * .5 && spacing <= cone.scoops[i].height * .65, 'scoops should overlap smoothly while remaining distinct')
+    }
+  }
+  await page.screenshot({ path: join(tmpdir(), 'scoop-sort-game.png') })
+
+  const findMove = board => {
+    for (let from = 0; from < board.length; from++) for (let to = 0; to < board.length; to++) {
+      const a = board[from], b = board[to]
+      if (from !== to && a.length && b.length < 4 && (!b.length || a.at(-1) === b.at(-1))) return { from, to }
+    }
+  }
+  const move = findMove(initial.board)
+  assert.ok(move)
+  await page.locator(`[data-cone="${move.from}"]`).click()
+  assert.equal(await page.locator(`[data-cone="${move.from}"] .selected-scooper`).count(), 1, 'selection should show the scooper')
+  await page.waitForTimeout(360)
+  const pickupGeometry = await page.locator(`[data-cone="${move.from}"]`).evaluate(cone => {
+    const scoops = [...cone.querySelectorAll('.lifted')]
+    const bottomScoop = scoops[0].getBoundingClientRect()
+    const scooper = cone.querySelector('.selected-scooper').getBoundingClientRect()
+    return { scoopBottom: bottomScoop.bottom, scooperTop: scooper.top, scooperBottom: scooper.bottom }
+  })
+  assert.ok(pickupGeometry.scooperTop <= pickupGeometry.scoopBottom && pickupGeometry.scooperBottom >= pickupGeometry.scoopBottom, 'scooper should sit beneath the selected scoops')
+  await page.screenshot({ path: join(tmpdir(), 'scoop-sort-scooper.png') })
+  await page.locator(`[data-cone="${move.from}"]`).click()
+  assert.equal(await page.locator('.selected-scooper').count(), 0, 'cancelling selection should remove the scooper')
+  await page.locator(`[data-cone="${move.from}"]`).click()
+  await page.locator(`[data-cone="${move.to}"]`).click()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).moves === 1)
+  assert.equal(await page.locator('.flying-scooper').count(), 1, 'scooper should travel with the scoops')
+  await page.waitForTimeout(700)
+  assert.equal(await page.locator('.flying-scooper').count(), 0, 'scooper should be removed after landing')
+  const afterMove = await readSave()
+  assert.equal(afterMove.tutorialSeen, true)
+  assert.ok(await page.evaluate(() => window.__plopNoiseStarts > 0), 'landing should trigger the synthesized plop noise')
+  await page.getByRole('button', { name: 'Main Menu' }).click()
+  assert.deepEqual((await readSave()).board, afterMove.board, 'returning to menu must preserve the board')
+  await page.getByRole('button', { name: 'New Game' }).click()
+  await page.getByRole('heading', { name: 'Start a new game?' }).waitFor()
+  await page.getByRole('button', { name: 'Keep my game' }).click()
+  assert.deepEqual((await readSave()).board, afterMove.board, 'cancelling a new game must preserve progress')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  assert.deepEqual((await readSave()).board, afterMove.board, 'continue must restore progress')
+  await page.locator(`[data-cone="${move.from}"]`).click()
+  await page.getByRole('button', { name: 'Main Menu' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  assert.equal(await page.locator('.selected-scooper').count(), 0, 'returning to menu should clear selection')
+  await page.reload()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  assert.deepEqual((await readSave()).board, afterMove.board)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).moves === 0)
+  assert.deepEqual((await readSave()).board, initial.board)
+  await page.getByRole('button', { name: /sound on/i }).click()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).muted)
+  const plopsBeforeMutedMove = await page.evaluate(() => window.__plopNoiseStarts)
+  await page.locator(`[data-cone="${move.from}"]`).click()
+  await page.locator(`[data-cone="${move.to}"]`).click()
+  await page.waitForTimeout(700)
+  assert.equal(await page.evaluate(() => window.__plopNoiseStarts), plopsBeforeMutedMove, 'muted landings must not play audio')
+  await page.getByRole('button', { name: 'Restart' }).click()
+  assert.deepEqual((await readSave()).board, initial.initialBoard)
+
+  const restarted = await readSave()
+  const split = [[0, 0], [0, 0], [1, 1, 1, 1], [2, 2, 2, 2], []]
+  const fixture = { ...restarted, board: split, initialBoard: split, moves: 0, history: [], levelServed: 0, totalScoopsServed: 0 }
+  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), fixture)
+  await page.reload()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  assert.equal(await page.locator('.modal').count(), 0, 'split flavours must not count as a win')
+  const emptyOpening = page.locator('[data-cone="4"] .cone-opening')
+  assert.equal(await emptyOpening.isVisible(), true, 'empty cone opening must be visible')
+  const emptyRim = await page.locator('[data-cone="4"] .cone-rim').boundingBox()
+  const emptyWaffle = await page.locator('[data-cone="4"] .waffle').boundingBox()
+  assert.ok(emptyRim.y < emptyWaffle.y && emptyRim.y + emptyRim.height > emptyWaffle.y, 'empty opening must meet the waffle')
+  await page.screenshot({ path: join(tmpdir(), 'scoop-sort-empty-cone.png') })
+  await page.locator('[data-cone="0"]').click()
+  await page.locator('[data-cone="1"]').click()
+  await page.getByRole('heading', { name: 'Level 1 cleared!' }).waitFor()
+  await page.getByRole('dialog').getByRole('button', { name: 'Main Menu' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('heading', { name: 'Level 1 cleared!' }).waitFor()
+  await page.getByRole('button', { name: /next level/i }).click()
+  assert.equal((await readSave()).level, 2)
+  assert.equal(await page.locator('[data-cone]').count(), 6)
+
+  const generated = generateLevel(1)
+  let nearWin = generated.board
+  let last
+  for (const step of generated.solution) {
+    const next = applyMove(nearWin, step.from, step.to)
+    if (isWon(next)) { last = step; break }
+    nearWin = next
+  }
+  assert.ok(last, 'generated solution must reach a win')
+  const nearFixture = { ...fixture, board: nearWin, initialBoard: generated.board }
+  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), nearFixture)
+  await page.reload()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.locator(`[data-cone="${last.from}"]`).click()
+  await page.locator(`[data-cone="${last.to}"]`).click()
+  await page.getByRole('heading', { name: 'Level 1 cleared!' }).waitFor()
+
+  const large = generateLevel(18).board
+  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, level: 18, board: large, initialBoard: large })
+  await page.reload()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  assert.equal(await page.locator('[data-cone]').count(), 14)
+  const fits = await page.locator('[data-cone]').evaluateAll(cones => cones.every(cone => {
+    const r = cone.getBoundingClientRect()
+    return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && r.width >= 44 && r.height >= 44
+  }))
+  assert.ok(fits, '14-cone board must fit on mobile')
+  await assertNoGroundShadows()
+  await page.setViewportSize({ width: 844, height: 390 })
+  await page.waitForTimeout(200)
+  const landscape = await page.locator('[data-cone]').evaluateAll(cones => cones.map(cone => {
+    const r = cone.getBoundingClientRect()
+    return { left:r.left, right:r.right, top:r.top, bottom:r.bottom, width:r.width, height:r.height }
+  }))
+  assert.ok(landscape.every(r => r.left >= 0 && r.right <= 844 && r.top >= 0 && r.bottom <= 390 && r.width >= 44 && r.height >= 44), `14-cone board must fit in landscape: ${JSON.stringify(landscape)}`)
+  await assertNoGroundShadows()
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await page.waitForTimeout(200)
+  const tabletFits = await page.locator('[data-cone]').evaluateAll(cones => cones.every(cone => {
+    const r = cone.getBoundingClientRect(), board = cone.closest('.board-area').getBoundingClientRect()
+    return r.left >= board.left && r.right <= board.right && r.top >= board.top && r.bottom <= board.bottom && r.width >= 44 && r.height >= 44
+  }))
+  assert.ok(tabletFits, '14-cone board must fit inside the tablet board')
+  assert.ok(await page.locator('.cone-grid').evaluate(grid => parseFloat(getComputedStyle(grid).getPropertyValue('--scoop-size'))) > 68, 'dense tablet board should still use larger-than-phone scoops when space allows')
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.waitForTimeout(200)
+  const denseLandscapeFits = await page.locator('[data-cone]').evaluateAll(cones => cones.every(cone => {
+    const r = cone.getBoundingClientRect(), board = cone.closest('.board-area').getBoundingClientRect()
+    return r.left >= board.left && r.right <= board.right && r.top >= board.top && r.bottom <= board.bottom && r.width >= 44 && r.height >= 44
+  }))
+  assert.ok(denseLandscapeFits, '14-cone board must fit inside the landscape tablet board')
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await page.waitForTimeout(200)
+  await assertNoGroundShadows()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const reducedSave = await readSave()
+  const reducedMove = findMove(reducedSave.board)
+  await page.locator(`[data-cone="${reducedMove.from}"]`).click()
+  assert.equal(await page.locator('.selected-scooper').count(), 1, 'reduced motion should still show the scooper')
+  await page.locator(`[data-cone="${reducedMove.to}"]`).click()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).moves === 1)
+  assert.equal(await page.locator('.flying-scooper').count(), 0, 'reduced motion should skip the flight')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  await context.setOffline(true)
+  await page.reload()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  assert.equal(await page.locator('[data-cone]').count(), 14)
+  assert.equal((await readSave()).muted, true)
+  await page.getByRole('button', { name: 'Main Menu' }).click()
+  await page.getByRole('button', { name: 'New Game' }).click()
+  await page.getByRole('button', { name: /start new game/i }).click()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).level === 1)
+  const newGame = await readSave()
+  assert.equal(newGame.moves, 0)
+  assert.equal(newGame.totalScoopsServed, 0)
+  assert.equal(newGame.history.length, 0)
+  assert.equal(newGame.muted, true, 'new game should preserve sound preference')
+  assert.deepEqual(errors, [])
+  console.log('Playwright passed: menu, scoop geometry, mobile layouts, move, resume, undo, restart, mute, full-cone win, next level, and offline reload.')
+} finally {
+  await browser?.close()
+  server.kill()
+}
