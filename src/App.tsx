@@ -5,13 +5,14 @@ import { FLAVORS } from './flavors'
 import { Particles } from './particles'
 import { sound } from './sound'
 
-type IconName = 'sound' | 'mute' | 'undo' | 'restart' | 'sparkle'
+type IconName = 'sound' | 'mute' | 'undo' | 'restart' | 'sparkle' | 'home'
 function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, JSX.Element> = {
     sound: <><path d="M4 9v6h4l5 4V5L8 9H4Z"/><path d="M17 9a5 5 0 0 1 0 6M19.5 6a9 9 0 0 1 0 12"/></>,
     mute: <><path d="M4 9v6h4l5 4V5L8 9H4Z"/><path d="m17 9 5 6m0-6-5 6"/></>,
     undo: <><path d="M9 7 4 12l5 5"/><path d="M5 12h9a6 6 0 0 1 6 6"/></>,
     restart: <><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></>,
+    home: <><path d="m3 10 9-7 9 7"/><path d="M5 9v11h14V9M9 20v-6h6v6"/></>,
     sparkle: <><path d="m12 2 1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2ZM20 16l.8 2.2L23 19l-2.2.8L20 22l-.8-2.2L17 19l2.2-.8L20 16Z"/></>,
   }
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
@@ -101,7 +102,7 @@ export default function App() {
   const buttonAction = () => { sound.unlock(); sound.click() }
   const startNewGame = () => {
     buttonAction(); cleanup(); setSelected(null); setShaking(null); setToast(''); setConfirmNewGame(false)
-    setSave(s => ({ ...freshSave(), muted: s.muted, tutorialSeen: s.tutorialSeen }))
+    setSave(s => ({ ...freshSave(), muted: s.muted, tutorialSeen: s.tutorialSeen, showPossibleMoves: s.showPossibleMoves }))
     setPlaying(true); setAnnouncement('New game started. Level 1.')
   }
   const mainMenu = () => {
@@ -186,8 +187,9 @@ export default function App() {
 
   return <main className="app-shell">
     <div className="awning" aria-hidden="true"/>
-    <header className="header">
+    <header className={`header ${playing ? 'game-header' : ''}`}>
       <div className="brand"><div className="brand-icon"><span>🍦</span></div><div><div className="brand-title">scoop<span>sort</span><b> .</b></div><div className="brand-subtitle">A LITTLE SCOOP OF HAPPINESS</div></div></div>
+      {playing && <div className="hud"><div className="hud-level"><span className="hud-icon">✦</span><div><small>NOW SCOOPING</small><strong>Level {save.level}</strong></div></div><div className="hud-divider"/><div className="hud-stat"><small>DIFFICULTY</small><span className="difficulty"><span>●</span> {difficulty(flavorCount(save.level))}</span></div><div className="hud-divider"/><div className="hud-stat moves-stat"><small>MOVES</small><strong>{save.moves.toString().padStart(2, '0')}</strong></div></div>}
       <button className="sound-button" onClick={() => { buttonAction(); setSave(s => ({ ...s, muted: !s.muted })) }} aria-label={`Sound ${save.muted ? 'off' : 'on'}. Toggle sound.`} title={`Sound ${save.muted ? 'off' : 'on'}`}><Icon name={save.muted ? 'mute' : 'sound'} /><span>{save.muted ? 'OFF' : 'ON'}</span></button>
     </header>
     {!playing ? <section className="menu-panel" aria-label="Welcome to Scoop Sort">
@@ -195,37 +197,34 @@ export default function App() {
       <div className="menu-art" aria-hidden="true"><span className="menu-sparkle menu-sparkle-one">✦</span><span className="menu-sparkle menu-sparkle-two">✧</span><span className="menu-sparkle menu-sparkle-three">✳</span><div className="menu-cone"><span className="menu-waffle"/><Scoop flavor={2} className="menu-scoop menu-scoop-bottom"/><Scoop flavor={3} className="menu-scoop menu-scoop-middle"/><Scoop flavor={0} className="menu-scoop menu-scoop-top"/><span className="menu-cherry"/></div></div>
       <div className="menu-copy"><span className="menu-pill">YOUR HAPPY LITTLE PUZZLE</span><h1>A little scoop<br/>of <em>happiness.</em></h1><p>Sort the scoops, make perfect cones, and enjoy a little moment just for you.</p></div>
       <div className="menu-actions"><button className="primary-button menu-play" onClick={() => { buttonAction(); setPlaying(true); setAnnouncement(`Level ${save.level} ready.`) }}>Continue <span>→</span></button><button className="menu-new-game" onClick={() => { if (save.moves > 0 || save.level > 1 || won) { buttonAction(); setConfirmNewGame(true) } else startNewGame() }}>New Game</button></div>
-      <div className="menu-how"><div><span>1</span> Pick a cone</div><b>→</b><div><span>2</span> Match scoops</div><b>→</b><div><span>3</span> Make a cone!</div></div>
-      <div className="menu-note">NO RUSH. JUST SCOOPS AND SMILES. <span>♥</span></div>
+      <div className="menu-how"><div>Pick a cone</div><b>→</b><div>Match scoops</div><b>→</b><div>Make a cone!</div></div>
     </section> : <section className="game-panel" aria-label="Scoop Sort game">
       <div className="panel-top"><div><div className="eyebrow"><span className="eyebrow-star">✦</span> THE SCOOP SHOP <span className="eyebrow-star">✦</span></div><h1>Let’s get <em>sorting!</em></h1><p className="intro">Step up to the counter and serve something sweet.</p></div><div className="counter-stamp" aria-hidden="true"><span>FRESH</span><strong>✦</strong><span>SCOOPS</span></div></div>
-      <div className="hud"><div className="hud-level"><span className="hud-icon">✦</span><div><small>NOW SCOOPING</small><strong>Level {save.level}</strong></div></div><div className="hud-divider"/><div className="hud-stat"><small>DIFFICULTY</small><span className="difficulty"><span>●</span> {difficulty(flavorCount(save.level))}</span></div><div className="hud-divider"/><div className="hud-stat moves-stat"><small>MOVES</small><strong>{save.moves.toString().padStart(2, '0')}</strong></div></div>
       <div className="board-heading"><div><span className="heading-sparkle">✦</span> YOUR CONES <span className="heading-sparkle">✦</span></div><span>Sort scoops by flavour</span></div>
       <div className="board-area" ref={boardRef}>
         <div className="cone-grid" style={{ '--columns': size.columns, '--scoop-size': `${size.scoop}px` } as CSSProperties}>
           {save.board.map((cone, index) => {
             const run = selected === index ? topRun(cone) : 0
-            const valid = selected !== null && canMove(save.board, selected, index)
+            const valid = save.showPossibleMoves && selected !== null && canMove(save.board, selected, index)
             return <button key={index} data-cone={index} className={`cone-button ${selected === index ? 'selected' : ''} ${valid ? 'valid-target' : ''} ${shaking === index ? 'shake' : ''}`} onClick={() => handleCone(index)} aria-label={`Cone ${index + 1}: ${cone.length ? cone.map(f => FLAVORS[f].name).join(', ') + ', bottom to top' : 'empty'}${selected === index ? ', selected' : ''}`}>
               <span className="cone-art"><span className="waffle"/><span className="cone-rim" aria-hidden="true"><span className="cone-opening"/></span>
                 {cone.map((flavor, scoopIndex) => <Scoop key={scoopIndex} flavor={flavor} className={`${scoopIndex === cone.length - 1 ? 'top-scoop' : ''} ${scoopIndex >= cone.length - run ? 'lifted' : ''}`} style={{ bottom: `calc(var(--scoop-size) * ${.92 + scoopIndex * .42})`, zIndex: 5 + scoopIndex, visibility: hidden?.cone === index && scoopIndex >= hidden.from ? 'hidden' : 'visible' }} />)}
                 {selected === index && <span className="scooper-holder" style={{ bottom: `calc(var(--scoop-size) * ${.92 + (cone.length - run) * .42 - .20})` }}><Scooper className="selected-scooper" /></span>}
                 {isCompleteCone(cone) && <span className="cherry" style={{ bottom: `calc(var(--scoop-size) * ${.92 + 3 * .42 + .64})` }} />}
-              </span><span className="cone-number">{String(index + 1).padStart(2, '0')}</span>
+              </span>
             </button>
           })}
         </div>
       </div>
       <div className="bottom-area">
+        <label className="move-hints-toggle"><input type="checkbox" checked={save.showPossibleMoves} onChange={event => { const checked = event.currentTarget.checked; sound.unlock(); sound.click(); setSave(s => ({ ...s, showPossibleMoves: checked })) }} /> <span>Show possible moves</span></label>
         <div className="hint"><span className="hint-bulb">✧</span><span>{!save.tutorialSeen ? <>Tap a cone to scoop <b>→</b> tap another to serve matching flavours</> : <>Behind the counter: <b>match flavours</b> to make a perfect cone!</>}</span></div>
-        <div className="controls"><button className="control-button" disabled={!save.history.length || locked} onClick={undo}><Icon name="undo"/> Undo</button><button className="control-button" disabled={locked} onClick={restart}><Icon name="restart"/> Restart</button><button className="control-button" onClick={mainMenu}>⌂ <span>Main Menu</span></button></div>
+        <div className="controls"><button className="control-button" disabled={!save.history.length || locked} onClick={undo}><Icon name="undo"/> Undo</button><button className="control-button" disabled={locked} onClick={restart}><Icon name="restart"/> Restart</button><button className="control-button" onClick={mainMenu}><Icon name="home"/> <span>Main Menu</span></button></div>
       </div>
-      <div className="panel-footer"><span>MADE WITH <b>♥</b> AND EXTRA SPRINKLES</span><span>✦ &nbsp; ENJOY THE LITTLE THINGS &nbsp; ✦</span></div>
     </section>}
-    <div className="outside-footer">A LITTLE GAME, A LOT OF JOY <span>♥</span></div>
     {toast && <div className="toast" role="status">{toast}</div>}
-    {playing && (won || deadlocked) && !locked && <div className="overlay"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="level-dialog-title"><div className="modal-decoration">{won ? '🍨' : '🍦'}</div><div className="eyebrow">{won ? 'SWEET SUCCESS' : 'A LITTLE STUCK?'}</div><h2 id="level-dialog-title">{won ? `Level ${save.level} cleared!` : 'No moves left'}</h2><p>{won ? 'You made every scoop look so good.' : 'No worries! Undo a move or give this level another go.'}</p>{won && <div className="modal-stats"><div><strong>{save.moves}</strong><span>MOVES</span></div><div><strong>{save.levelServed}</strong><span>SCOOPS THIS LEVEL</span></div><div><strong>{save.totalScoopsServed}</strong><span>TOTAL SERVED</span></div></div>}<button className="primary-button" onClick={won ? nextLevel : undo} disabled={!won && !save.history.length}>{won ? 'Next Level' : 'Undo move'} <span>→</span></button><div className="modal-links"><button className="secondary-button" onClick={restart}>{won ? 'Replay this level' : 'Restart level'}</button><button className="secondary-button" onClick={mainMenu}>Main Menu</button></div></div></div>}
-    {!playing && confirmNewGame && <div className="overlay"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="new-game-title"><div className="modal-decoration">🍦</div><div className="eyebrow">A FRESH START</div><h2 id="new-game-title">Start a new game?</h2><p>Your current level and scoops served will be reset. Your sound setting will stay the same.</p><button className="primary-button" onClick={startNewGame}>Start New Game <span>→</span></button><button className="secondary-button" onClick={() => { buttonAction(); setConfirmNewGame(false) }}>Keep my game</button></div></div>}
+    {playing && (won || deadlocked) && !locked && <div className="overlay"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="level-dialog-title"><div className="modal-decoration">{won ? '🍨' : '🍦'}</div><div className="eyebrow">{won ? 'SWEET SUCCESS' : 'A LITTLE STUCK?'}</div><h2 id="level-dialog-title">{won ? `Level ${save.level} cleared!` : 'No moves left'}</h2><p>{won ? 'You made every scoop look so good.' : 'No worries! Undo a move or give this level another go.'}</p>{won && <div className="modal-stats"><div><strong>{save.moves}</strong><span>MOVES</span></div><div><strong>{save.levelServed}</strong><span>SCOOPS THIS LEVEL</span></div><div><strong>{save.totalScoopsServed}</strong><span>TOTAL SERVED</span></div></div>}<button className="primary-button" onClick={won ? nextLevel : undo} disabled={!won && !save.history.length}>{won ? 'Next Level' : 'Undo move'} <span>→</span></button><div className="modal-links"><button className="primary-button" onClick={restart}>{won ? 'Replay this level' : 'Restart level'}</button><button className="primary-button" onClick={mainMenu}>Main Menu</button></div></div></div>}
+    {!playing && confirmNewGame && <div className="overlay"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="new-game-title"><div className="modal-decoration">🍦</div><div className="eyebrow">A FRESH START</div><h2 id="new-game-title">Start a new game?</h2><p>Your current level and scoops served will be reset. Your sound and move hint settings will stay the same.</p><button className="primary-button" onClick={startNewGame}>Start New Game <span>→</span></button><button className="secondary-button" onClick={() => { buttonAction(); setConfirmNewGame(false) }}>Keep my game</button></div></div>}
     <canvas ref={canvasRef} className="particle-canvas" aria-hidden="true"/><div className="sr-only" aria-live="polite">{announcement}</div>
   </main>
 }

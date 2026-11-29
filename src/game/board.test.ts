@@ -63,6 +63,17 @@ test('saves resume with history and reject invalid snapshots', () => {
     save.muted = true
     storeSave(save)
     assert.deepEqual(loadSave(), save)
+    const legacy = JSON.parse(value)
+    delete legacy.showPossibleMoves
+    value = JSON.stringify(legacy)
+    assert.deepEqual(loadSave(), { ...save, showPossibleMoves: true }, 'older saves retain their progress and default to showing moves')
+    legacy.showPossibleMoves = false
+    value = JSON.stringify(legacy)
+    assert.equal(loadSave()?.showPossibleMoves, false)
+    legacy.showPossibleMoves = 'no'
+    value = JSON.stringify(legacy)
+    assert.equal(loadSave(), null, 'invalid preferences are rejected')
+    storeSave(save)
     const corrupt = JSON.parse(value)
     corrupt.history[0].levelServed = -1
     value = JSON.stringify(corrupt)

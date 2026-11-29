@@ -35,30 +35,64 @@ try {
   assert.match(await page.locator('.app-shell').evaluate(el => getComputedStyle(el).backgroundImage), /^repeating-linear-gradient\(90deg/, 'page should have vertical stripes')
   assert.equal(await page.locator('.menu-panel').evaluate(el => getComputedStyle(el).backgroundImage), 'none', 'menu should not introduce a separate background')
   assert.equal(await page.locator('[data-cone]').count(), 0, 'game should not appear before starting')
+  assert.equal(await page.locator('.menu-how span, .menu-note').count(), 0, 'menu instructions should not contain numbering or a redundant bottom line')
+  const assertSideBySide = async locator => {
+    const boxes = await locator.evaluateAll(elements => elements.map(element => {
+      const r = element.getBoundingClientRect()
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }
+    }))
+    assert.equal(boxes.length, 2)
+    assert.ok(boxes[0].right <= boxes[1].left && Math.abs(boxes[0].top - boxes[1].top) < 2 && boxes.every(box => box.width >= 44 && box.height >= 44), `buttons must be side by side and tappable: ${JSON.stringify(boxes)}`)
+  }
+  await assertSideBySide(page.locator('.menu-actions button'))
+  await page.setViewportSize({ width: 320, height: 568 })
+  await assertSideBySide(page.locator('.menu-actions button'))
+  await page.setViewportSize({ width: 390, height: 844 })
   await page.screenshot({ path: join(tmpdir(), 'scoop-sort-menu.png') })
   for (const viewport of [{ width: 768, height: 1024 }, { width: 1024, height: 768 }, { width: 1024, height: 1366 }, { width: 1366, height: 1024 }]) {
     await page.setViewportSize(viewport)
     const menu = await page.locator('.menu-panel').evaluate(panel => {
       const bounds = element => { const r = element.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height } }
-      return { panel: bounds(panel), art: bounds(panel.querySelector('.menu-art')), copy: bounds(panel.querySelector('.menu-copy')), actions: bounds(panel.querySelector('.menu-actions')), how: bounds(panel.querySelector('.menu-how')), note: bounds(panel.querySelector('.menu-note')), buttons: [...panel.querySelectorAll('button')].map(bounds) }
+      return { panel: bounds(panel), art: bounds(panel.querySelector('.menu-art')), copy: bounds(panel.querySelector('.menu-copy')), actions: bounds(panel.querySelector('.menu-actions')), how: bounds(panel.querySelector('.menu-how')), buttons: [...panel.querySelectorAll('button')].map(bounds) }
     })
     assert.ok(menu.panel.width >= Math.min(viewport.width * .9, 1040), 'tablet menu should use the screen width')
     assert.ok(menu.art.width >= 260 && menu.actions.width >= 390, 'tablet menu artwork and buttons should be larger')
-    for (const item of [menu.art, menu.copy, menu.actions, menu.how, menu.note, ...menu.buttons]) {
+    for (const item of [menu.art, menu.copy, menu.actions, menu.how, ...menu.buttons]) {
       assert.ok(item.left >= menu.panel.left && item.right <= menu.panel.right && item.top >= menu.panel.top && item.bottom <= menu.panel.bottom, `menu content must fit at ${viewport.width}x${viewport.height}: ${JSON.stringify(menu)}`)
     }
     if (viewport.width > viewport.height) assert.ok(menu.art.right < menu.copy.left, 'landscape menu should use a side-by-side layout')
-    assert.ok(menu.note.top >= menu.how.bottom || menu.note.bottom <= menu.how.top, 'menu note must not overlap the instructions')
     assert.ok(menu.buttons.every(button => button.height >= 44), 'menu buttons must remain tappable')
+    await assertSideBySide(page.locator('.menu-actions button'))
     await page.screenshot({ path: join(tmpdir(), `scoop-sort-menu-${viewport.width}x${viewport.height}.png`) })
   }
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByRole('button', { name: 'New Game' }).click()
   await page.locator('[data-cone]').first().waitFor()
+  assert.equal(await page.locator('.cone-number, .outside-footer, .panel-footer').count(), 0, 'decorative numbering and footer lines should be removed')
+  assert.equal(await page.locator('.game-header .brand, .game-header .hud, .game-header .sound-button').count(), 3, 'branding, HUD and sound should share one header')
+  assert.equal(await page.getByRole('button', { name: 'Main Menu' }).locator('svg').count(), 1, 'main menu button should use a proper icon')
+  const checkHeader = async () => {
+    const bounds = await page.locator('.game-header').evaluate(header => {
+      const rect = el => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom } }
+      return { header: rect(header), items: [...header.querySelectorAll('.brand, .hud, .sound-button')].map(rect) }
+    })
+    assert.ok(bounds.items.every(item => item.left >= bounds.header.left && item.right <= bounds.header.right && item.top >= bounds.header.top && item.bottom <= bounds.header.bottom), `header content must fit in one bar: ${JSON.stringify(bounds)}`)
+    assert.ok(bounds.items.every(item => item.top < bounds.items[0].bottom && item.bottom > bounds.items[0].top), 'header items must remain on the same row')
+  }
+  await checkHeader()
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.waitForTimeout(200)
+  await checkHeader()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.waitForTimeout(200)
+  const buttonStyle = await page.locator('.controls .control-button').first().evaluate(button => getComputedStyle(button).backgroundImage)
+  assert.match(buttonStyle, /linear-gradient/, 'game buttons should use the pink gradient')
+  assert.equal(await page.locator('.controls .control-button').last().evaluate(button => getComputedStyle(button).backgroundImage), buttonStyle)
   assert.equal(await page.locator('.board-area').evaluate(el => getComputedStyle(el).backgroundImage), 'none', 'board should use the page background')
   assert.equal(await page.locator('.game-panel').evaluate(el => getComputedStyle(el).backgroundImage), 'none', 'game should use the page background')
   await page.setViewportSize({ width: 768, height: 1024 })
   await page.waitForTimeout(200)
+  await checkHeader()
   const firstLevelTablet = await page.locator('.cone-grid').evaluate(grid => ({
     scoop: parseFloat(getComputedStyle(grid).getPropertyValue('--scoop-size')),
     cones: [...grid.querySelectorAll('[data-cone]')].map(cone => {
@@ -71,6 +105,7 @@ try {
   await page.screenshot({ path: join(tmpdir(), 'scoop-sort-ipad-portrait.png') })
   await page.setViewportSize({ width: 1024, height: 768 })
   await page.waitForTimeout(200)
+  await checkHeader()
   const landscapeTabletScoop = await page.locator('.cone-grid').evaluate(grid => parseFloat(getComputedStyle(grid).getPropertyValue('--scoop-size')))
   assert.ok(landscapeTabletScoop >= 100, `landscape tablet scoops should use the available space: ${landscapeTabletScoop}px`)
   const landscapeTabletFits = await page.locator('[data-cone]').evaluateAll(cones => cones.every(cone => {
@@ -126,6 +161,14 @@ try {
   assert.ok(move)
   await page.locator(`[data-cone="${move.from}"]`).click()
   assert.equal(await page.locator(`[data-cone="${move.from}"] .selected-scooper`).count(), 1, 'selection should show the scooper')
+  assert.ok(await page.locator('.valid-target').count() > 0, 'possible moves should be shown by default')
+  const hintsToggle = page.getByRole('checkbox', { name: 'Show possible moves' })
+  await hintsToggle.uncheck()
+  assert.equal(await page.locator('.valid-target').count(), 0, 'turning off hints should hide target circles immediately')
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).showPossibleMoves === false)
+  await hintsToggle.check()
+  assert.ok(await page.locator('.valid-target').count() > 0, 'turning on hints should show target circles immediately')
+  await hintsToggle.uncheck()
   await page.waitForTimeout(360)
   const pickupGeometry = await page.locator(`[data-cone="${move.from}"]`).evaluate(cone => {
     const scoops = [...cone.querySelectorAll('.lifted')]
@@ -145,6 +188,7 @@ try {
   assert.equal(await page.locator('.flying-scooper').count(), 0, 'scooper should be removed after landing')
   const afterMove = await readSave()
   assert.equal(afterMove.tutorialSeen, true)
+  assert.equal(afterMove.showPossibleMoves, false, 'moves must remain legal with hints disabled')
   assert.ok(await page.evaluate(() => window.__plopNoiseStarts > 0), 'landing should trigger the synthesized plop noise')
   await page.getByRole('button', { name: 'Main Menu' }).click()
   assert.deepEqual((await readSave()).board, afterMove.board, 'returning to menu must preserve the board')
@@ -161,6 +205,7 @@ try {
   await page.reload()
   await page.getByRole('button', { name: 'Continue' }).click()
   assert.deepEqual((await readSave()).board, afterMove.board)
+  assert.equal(await page.getByRole('checkbox', { name: 'Show possible moves' }).isChecked(), false, 'hint preference must persist across reloads')
   await page.getByRole('button', { name: 'Undo' }).click()
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).moves === 0)
   assert.deepEqual((await readSave()).board, initial.board)
@@ -190,11 +235,19 @@ try {
   await page.locator('[data-cone="0"]').click()
   await page.locator('[data-cone="1"]').click()
   await page.getByRole('heading', { name: 'Level 1 cleared!' }).waitFor()
+  const winButtonStyles = await page.getByRole('dialog').locator('button').evaluateAll(buttons => buttons.map(button => getComputedStyle(button).backgroundImage))
+  assert.equal(winButtonStyles.length, 3)
+  assert.ok(winButtonStyles.every(style => style === buttonStyle), 'all level-complete buttons should use the same pink gradient')
+  await assertSideBySide(page.getByRole('dialog').locator('.modal-links button'))
+  await page.setViewportSize({ width: 320, height: 568 })
+  await assertSideBySide(page.getByRole('dialog').locator('.modal-links button'))
+  await page.setViewportSize({ width: 390, height: 844 })
   await page.getByRole('dialog').getByRole('button', { name: 'Main Menu' }).click()
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('heading', { name: 'Level 1 cleared!' }).waitFor()
   await page.getByRole('button', { name: /next level/i }).click()
   assert.equal((await readSave()).level, 2)
+  assert.equal((await readSave()).showPossibleMoves, false, 'hint preference should persist into the next level')
   assert.equal(await page.locator('[data-cone]').count(), 6)
 
   const generated = generateLevel(1)
@@ -267,6 +320,7 @@ try {
   await page.getByRole('button', { name: 'Continue' }).click()
   assert.equal(await page.locator('[data-cone]').count(), 14)
   assert.equal((await readSave()).muted, true)
+  assert.equal((await readSave()).showPossibleMoves, false, 'hint preference must persist offline')
   await page.getByRole('button', { name: 'Main Menu' }).click()
   await page.getByRole('button', { name: 'New Game' }).click()
   await page.getByRole('button', { name: /start new game/i }).click()
@@ -276,6 +330,7 @@ try {
   assert.equal(newGame.totalScoopsServed, 0)
   assert.equal(newGame.history.length, 0)
   assert.equal(newGame.muted, true, 'new game should preserve sound preference')
+  assert.equal(newGame.showPossibleMoves, false, 'new game should preserve the hint preference')
   assert.deepEqual(errors, [])
   console.log('Playwright passed: menu, scoop geometry, mobile layouts, move, resume, undo, restart, mute, full-cone win, next level, and offline reload.')
 } finally {
