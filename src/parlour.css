@@ -44,6 +44,13 @@
   scrollbar-width: none;
 }
 .board-area::-webkit-scrollbar { width: 0; height: 0; display: none; }
+.served-toast { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 7px; max-width: calc(100% - 20px); margin: 0; padding: 7px 14px; font-size: 12px; opacity: 1; transition: opacity .3s ease; }
+.served-spacer { flex: none; }
+.game-panel:has(.served-toast) .board-area { align-items: safe center; justify-content: safe center; }
+.served-toast.toast-fading { opacity: 0; }
+.served-icon { --scoop-size: 28px; position: relative; display: inline-block; flex: none; width: 28px; height: 22px; }
+.served-icon .scoop { top: 0; bottom: auto; }
+@media (prefers-reduced-motion: reduce) { .served-toast { transition: none; } }
 .bottom-area { border: 0; }
 .hint { color: #936b59; }
 .primary-button, .control-button, .sound-button, .menu-new-game, .secondary-button {

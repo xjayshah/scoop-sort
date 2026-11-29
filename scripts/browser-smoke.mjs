@@ -23,11 +23,19 @@ try {
   await page.addInitScript(() => {
     window.__sampleStarts = 0
     window.__oscillatorStarts = []
+    window.__audioRates = []
+    window.__sourceBuffers = []
+    window.__sourceGains = []
     const start = AudioBufferSourceNode.prototype.start
     const oscillatorStart = OscillatorNode.prototype.start
+    const setFrequency = AudioParam.prototype.setValueAtTime
+    AudioParam.prototype.setValueAtTime = function (...args) { window.__audioRates.push(args[0]); return setFrequency.apply(this, args) }
     OscillatorNode.prototype.start = function (...args) { window.__oscillatorStarts.push(args[0] ?? 0); return oscillatorStart.apply(this, args) }
+    const connect = AudioNode.prototype.connect
+    AudioNode.prototype.connect = function (...args) { if (this instanceof AudioBufferSourceNode && args[0] instanceof GainNode) window.__sourceGains.push(args[0].gain.value); return connect.apply(this, args) }
     AudioBufferSourceNode.prototype.start = function (...args) {
       window.__sampleStarts++
+      window.__sourceBuffers.push(this.buffer)
       return start.apply(this, args)
     }
   })
@@ -61,6 +69,7 @@ try {
   await page.screenshot({ path: join(tmpdir(), 'scoop-sort-menu.png') })
   for (const viewport of [{ width: 768, height: 1024 }, { width: 1024, height: 768 }, { width: 1024, height: 1366 }, { width: 1366, height: 1024 }]) {
     await page.setViewportSize(viewport)
+    await page.waitForTimeout(100)
     const menu = await page.locator('.menu-panel').evaluate(panel => {
       const bounds = element => { const r = element.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height } }
       return { panel: bounds(panel), art: bounds(panel.querySelector('.menu-art')), copy: bounds(panel.querySelector('.menu-copy')), actions: bounds(panel.querySelector('.menu-actions')), how: bounds(panel.querySelector('.menu-how')), buttons: [...panel.querySelectorAll('button')].map(bounds) }
@@ -173,10 +182,12 @@ try {
   }
   const move = findMove(initial.board)
   assert.ok(move)
-  await page.waitForFunction(() => performance.getEntriesByType('resource').filter(entry => /\/(pickup|landing|invalid|click|win)-[^/]+\.mp3/.test(entry.name)).length === 5)
+  await page.waitForFunction(() => performance.getEntriesByType('resource').filter(entry => /\/(pickup|landing|invalid|click)-[^/]+\.mp3/.test(entry.name)).length === 4)
   const audioBeforePickup = await page.evaluate(() => window.__sampleStarts)
   await page.locator(`[data-cone="${move.from}"]`).click()
   await page.waitForFunction(count => window.__sampleStarts > count, audioBeforePickup)
+  assert.equal(await page.evaluate(() => window.__sourceGains.at(-1)), 1, 'pickup audio must play at maximum gain')
+  assert.ok(await page.evaluate(() => Math.max(...window.__sourceBuffers.at(-1).getChannelData(0).map(Math.abs)) > .75), 'pickup sample must be amplified close to full scale')
   assert.equal(await page.locator(`[data-cone="${move.from}"] .selected-scooper`).count(), 1, 'selection should show the scooper')
   for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1024, height: 768 }]) {
     await page.setViewportSize(viewport)
@@ -356,6 +367,16 @@ try {
   await page.locator('[data-cone="2"]').click()
   assert.equal(await page.locator('[data-cone="2"].selected').count(), 0, 'completed cone must not be selectable')
   assert.equal(await page.locator('[data-cone="2"] .selected-scooper').count(), 0)
+  await page.locator('[data-cone="2"].shake').waitFor()
+  const shakeStart = await page.locator('[data-cone="2"]').evaluate(cone => cone.getAnimations().find(animation => animation.animationName === 'shake')?.currentTime)
+  const invalidFirst = await page.evaluate(() => window.__sampleStarts)
+  await page.locator('[data-cone="2"]').click()
+  await page.waitForFunction(count => window.__sampleStarts > count, invalidFirst)
+  assert.equal(await page.evaluate(() => window.__sourceGains.at(-1)), 1, 'invalid audio must play at maximum gain')
+  assert.ok(await page.evaluate(() => Math.max(...window.__sourceBuffers.at(-1).getChannelData(0).map(Math.abs)) > .65), 'invalid sample must be amplified close to full scale')
+  await page.locator('[data-cone="2"].shake').waitFor()
+  const shakeRestart = await page.locator('[data-cone="2"]').evaluate(cone => cone.getAnimations().find(animation => animation.animationName === 'shake')?.currentTime)
+  assert.ok(typeof shakeStart === 'number' && typeof shakeRestart === 'number', 'full-cone invalid feedback should animate')
   assert.equal((await readSave()).moves, 0)
   await page.locator('[data-cone="0"]').click()
   await page.locator('[data-cone="2"]').click()
@@ -374,11 +395,40 @@ try {
   assert.equal(await page.locator('[data-cone="1"] .cherry').count(), 0, 'cherry must not appear while scoops are in flight')
   await page.waitForFunction(() => document.querySelectorAll('[data-cone="1"] .scoop[style*="visibility: hidden"]').length === 0)
   assert.equal(await page.locator('[data-cone="1"] .cherry').count(), 0, 'cherry must wait for the final landing, not only for scoop reveal')
+  await page.locator('.served-toast').waitFor()
+  assert.equal(await page.locator('.served-toast .flavor-0').count(), 1, 'served message should show the matching scoop')
+  assert.match(await page.locator('.served-toast').innerText(), /Strawberry served!/)
+  assert.equal(await page.locator('[data-cone="1"] .cherry').count(), 0, 'cherry must wait until the serving splash has ended')
+  assert.ok(await page.locator('.particle-canvas').evaluate(canvas => { const context = canvas.getContext('2d'); const data = context.getImageData(0, 0, canvas.width, canvas.height).data; for (let i = 3; i < data.length; i += 4) if (data[i]) return true; return false }), 'serving splash should still be visible before the cherry')
+  assert.equal(await page.locator('.modal').count(), 0, 'win screen must wait for the served message')
+  assert.equal((await page.evaluate(() => window.__oscillatorStarts)).length, 2, 'win jingle must not start during the served message')
+  const toastBounds = await page.evaluate(() => {
+    const toast = document.querySelector('.served-toast').getBoundingClientRect()
+    const cones = [...document.querySelectorAll('[data-cone]')].map(cone => cone.getBoundingClientRect())
+    return { bottom: toast.bottom, boardTop: Math.min(...cones.map(cone => cone.top)) }
+  })
+  assert.ok(toastBounds.bottom <= toastBounds.boardTop, 'served toast must not cover the board')
+  for (const viewport of [{ width: 320, height: 568 }, { width: 768, height: 1024 }, { width: 1024, height: 768 }]) {
+    await page.setViewportSize(viewport)
+    await page.waitForTimeout(100)
+    const bounds = await page.evaluate(() => { const toast = document.querySelector('.served-toast').getBoundingClientRect(); const cones = [...document.querySelectorAll('[data-cone]')].map(cone => cone.getBoundingClientRect()); return { bottom: toast.bottom, boardTop: Math.min(...cones.map(cone => cone.top)), left: toast.left, right: toast.right } })
+    assert.ok(bounds.bottom <= bounds.boardTop && bounds.left >= 0 && bounds.right <= viewport.width, `toast must remain above the board at ${viewport.width}x${viewport.height}: ${JSON.stringify(bounds)}`)
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.locator('[data-cone="1"] .cherry').waitFor()
+  await page.locator('.served-toast.toast-fading').waitFor()
+  assert.equal(await page.locator('.modal').count(), 0, 'win screen must wait for the fade to finish')
+  const fadeDuration = await page.locator('.served-toast').evaluate(el => getComputedStyle(el).transitionDuration)
+  assert.match(fadeDuration, /0\.3s/, 'served message should fade before the win screen')
   await page.getByRole('heading', { name: 'Level 1 cleared!' }).waitFor()
   assert.equal(await page.locator('[data-cone="1"] .cherry').count(), 1, 'cherry should appear after landing')
-  const chimeTimes = (await page.evaluate(() => window.__oscillatorStarts)).slice(-2)
+  assert.equal(await page.locator('.served-toast').count(), 0, 'served message must be gone before the win screen')
+  const sounds = await page.evaluate(() => window.__oscillatorStarts)
+  const chimeTimes = sounds.slice(0, 2)
   assert.equal(chimeTimes.length, 2, 'cone-completion chime should still use two synthesized notes')
   assert.ok(Math.abs(chimeTimes[1] - chimeTimes[0] - .12) < .03, 'completion chime note timing should remain unchanged')
+  assert.equal(sounds.length, 6, 'old four-note level jingle should play after the completion chime')
+  assert.deepEqual((await page.evaluate(() => window.__audioRates)).filter(rate => [523, 659, 784, 1047].includes(rate)).slice(-4), [523, 659, 784, 1047], 'old level-finish notes should be restored')
   const winButtonStyles = await page.getByRole('dialog').locator('button').evaluateAll(buttons => buttons.map(button => getComputedStyle(button).backgroundImage))
   assert.equal(winButtonStyles.length, 3)
   assert.ok(winButtonStyles.every(style => style === buttonStyle), 'all level-complete buttons should use the same pink gradient')
@@ -394,6 +444,78 @@ try {
   assert.equal((await readSave()).showPossibleMoves, false, 'hint preference should persist into the next level')
   assert.equal(await page.locator('[data-cone]').count(), 5)
   assert.match(await page.locator('.difficulty').innerText(), /Sunny/, 'early levels should stay easy')
+
+  // Undo while the final toast is visible must cancel its deferred win screen and jingle.
+  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), fixture)
+  await page.reload(); await page.getByRole('button', { name: 'Continue' }).click()
+  await page.locator('[data-cone="0"]').click(); await page.locator('[data-cone="1"]').click()
+  await page.locator('.served-toast').waitFor()
+  const notesBeforeUndo = await page.evaluate(() => window.__oscillatorStarts.length)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.waitForTimeout(2600)
+  assert.equal(await page.locator('.served-toast, .modal, [data-cone="1"] .cherry').count(), 0, 'undo must cancel pending toast, cherry, and win overlay')
+  assert.equal(await page.evaluate(() => window.__oscillatorStarts.length), notesBeforeUndo, 'undo must cancel the pending win jingle')
+  assert.deepEqual((await readSave()).board, split)
+  await page.getByRole('button', { name: 'Main Menu' }).click()
+  const levelTwoFixtureBoard = generateLevel(1).board
+  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, level: 2, board: levelTwoFixtureBoard, initialBoard: levelTwoFixtureBoard })
+  await page.reload(); await page.getByRole('button', { name: 'Continue' }).click()
+
+  // Rapidly finishing two different cones should keep both cherries hidden until
+  // their own splash finishes and leave the newest flavour in the message.
+  const doubleBoard = [[0], [0, 0, 0], [1], [1, 1, 1], [2, 2, 2, 2]]
+  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, board: doubleBoard, initialBoard: doubleBoard })
+  await page.reload(); await page.getByRole('button', { name: 'Continue' }).click()
+  await page.locator('[data-cone="0"]').click(); await page.locator('[data-cone="1"]').click()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).moves === 1)
+  await page.locator('[data-cone="2"]').click(); await page.locator('[data-cone="3"]').click()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).moves === 2)
+  assert.equal(await page.locator('[data-cone="3"] .cherry').count(), 0)
+  await page.getByText('Blueberry served!').waitFor()
+  assert.equal(await page.locator('.served-toast .flavor-1').count(), 1)
+  await page.setViewportSize({ width: 320, height: 568 }); await page.waitForTimeout(150)
+  const denseToast = await page.evaluate(() => {
+    const toast = document.querySelector('.served-toast').getBoundingClientRect()
+    const visible = [...document.querySelectorAll('[data-cone] .scoop-shape, [data-cone] .waffle')].map(el => el.getBoundingClientRect())
+    return { toastBottom: toast.bottom, artTop: Math.min(...visible.map(rect => rect.top)) }
+  })
+  assert.ok(denseToast.toastBottom <= denseToast.artTop, `toast must not cover a dense board: ${JSON.stringify(denseToast)}`)
+  await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(100)
+  await page.locator('[data-cone="1"] .cherry').waitFor()
+  await page.locator('[data-cone="3"] .cherry').waitFor()
+  await page.getByRole('heading', { name: 'Level 1 cleared!' }).waitFor()
+  await page.getByRole('dialog').getByRole('button', { name: 'Main Menu' }).click()
+  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, level: 2, board: levelTwoFixtureBoard, initialBoard: levelTwoFixtureBoard })
+  await page.reload(); await page.getByRole('button', { name: 'Continue' }).click()
+
+  // Dense iPad layouts must keep the notification above every scoop and cone.
+  let denseFirstRoll = true
+  const denseGenerated = generateLevel(500, () => { if (denseFirstRoll) { denseFirstRoll = false; return .999 } return Math.random() })
+  let denseBefore = denseGenerated.board, denseStep
+  for (const step of denseGenerated.solution) {
+    const next = applyMove(denseBefore, step.from, step.to)
+    if (next[step.to].length === 4 && next[step.to].every(flavor => flavor === next[step.to][0])) { denseStep = step; break }
+    denseBefore = next
+  }
+  assert.ok(denseStep)
+  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, level: 500, board: denseBefore, initialBoard: denseGenerated.board })
+  await page.reload(); await page.getByRole('button', { name: 'Continue' }).click()
+  await page.locator(`[data-cone="${denseStep.from}"]`).click(); await page.locator(`[data-cone="${denseStep.to}"]`).click()
+  await page.locator('.served-toast').waitFor()
+  for (const viewport of [{ width: 768, height: 1024 }, { width: 1024, height: 768 }]) {
+    await page.setViewportSize(viewport); await page.waitForTimeout(100)
+    const layout = await page.evaluate(() => {
+      const toast = document.querySelector('.served-toast').getBoundingClientRect()
+      const board = document.querySelector('.board-area').getBoundingClientRect()
+      const art = [...document.querySelectorAll('[data-cone] .scoop-shape, [data-cone] .waffle')].map(el => el.getBoundingClientRect()).filter(rect => rect.bottom > board.top && rect.top < board.bottom)
+      return { toastBottom: toast.bottom, artTop: Math.min(...art.map(rect => rect.top)), boardTop: board.top }
+    })
+    assert.ok(layout.toastBottom <= Math.max(layout.boardTop, layout.artTop), `dense iPad toast must not cover visible ice cream: ${JSON.stringify(layout)}`)
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'Main Menu' }).click()
+  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, level: 2, board: levelTwoFixtureBoard, initialBoard: levelTwoFixtureBoard })
+  await page.reload(); await page.getByRole('button', { name: 'Continue' }).click()
 
 
   // With two spare cones, a valid board always has a legal move: exercise the
@@ -490,6 +612,18 @@ try {
   await page.locator(`[data-cone="${reducedMove.to}"]`).click()
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).moves === 1)
   assert.equal(await page.locator('.flying-scooper').count(), 0, 'reduced motion should skip the flight')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), fixture)
+  await page.reload(); await page.getByRole('button', { name: 'Continue' }).click()
+  await page.locator('[data-cone="0"]').click(); await page.locator('[data-cone="1"]').click()
+  await page.getByText('Strawberry served!').waitFor()
+  assert.equal(await page.locator('[data-cone="1"] .cherry').count(), 1, 'reduced motion should reveal the cherry without a splash')
+  assert.equal(await page.getByRole('heading', { name: 'Level 1 cleared!' }).count(), 0, 'reduced motion should still show the served message before the win')
+  await page.getByRole('heading', { name: 'Level 1 cleared!' }).waitFor()
+  await page.getByRole('dialog').getByRole('button', { name: 'Main Menu' }).click()
+  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, level: 200, board: large, initialBoard: large, muted: true })
+  await page.reload(); await page.getByRole('button', { name: 'Continue' }).click()
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.evaluate(() => navigator.serviceWorker.ready)
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null)

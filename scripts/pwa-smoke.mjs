@@ -172,7 +172,7 @@ try {
     return urls
   })
   assert.ok(cached.includes(`${base}index.html`) && cached.includes(`${base}manifest.webmanifest`) && cached.some(path => path.startsWith(`${base}assets/`) && path.endsWith('.js')), 'application shell must be precached')
-  for (const name of ['pickup', 'landing', 'invalid', 'click', 'win']) assert.ok(cached.some(path => path.includes(`/assets/${name}-`) && path.endsWith('.mp3')), `${name} sound must be precached`)
+  for (const name of ['pickup', 'landing', 'invalid', 'click']) assert.ok(cached.some(path => path.includes(`/assets/${name}-`) && path.endsWith('.mp3')), `${name} sound must be precached`)
   const worker = await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.ready
     return { scope: registration.scope, script: registration.active?.scriptURL, controller: navigator.serviceWorker.controller?.scriptURL }
@@ -196,8 +196,8 @@ try {
   await audioPage.reload()
   await audioPage.getByRole('button', { name: 'Continue' }).click()
   await audioPage.waitForFunction(() => window.__audioStarts > 0)
-  const offlineSamples = await audioPage.evaluate(() => performance.getEntriesByType('resource').filter(entry => /\/(pickup|landing|invalid|click|win)-[^/]+\.mp3/.test(entry.name)).map(entry => entry.name))
-  assert.equal(offlineSamples.length, 5, 'all sound samples should load on first gesture while offline')
+  const offlineSamples = await audioPage.evaluate(() => performance.getEntriesByType('resource').filter(entry => /\/(pickup|landing|invalid|click)-[^/]+\.mp3/.test(entry.name)).map(entry => entry.name))
+  assert.equal(offlineSamples.length, 4, 'all sound samples should load on first gesture while offline')
   await audioContext.close()
   output.push('Offline first-gesture MP3 decoding and playback: OK')
 

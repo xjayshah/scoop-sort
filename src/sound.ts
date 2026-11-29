@@ -2,15 +2,13 @@ import pickupUrl from './assets/audio/pickup.mp3'
 import landingUrl from './assets/audio/landing.mp3'
 import invalidUrl from './assets/audio/invalid.mp3'
 import clickUrl from './assets/audio/click.mp3'
-import winUrl from './assets/audio/win.mp3'
 
-type Effect = 'pickup' | 'landing' | 'invalid' | 'click' | 'win'
+type Effect = 'pickup' | 'landing' | 'invalid' | 'click'
 const effects: Record<Effect, { url: string; volume: number }> = {
-  pickup: { url: pickupUrl, volume: .5 },
-  landing: { url: landingUrl, volume: .75 },
-  invalid: { url: invalidUrl, volume: .4 },
-  click: { url: clickUrl, volume: .35 },
-  win: { url: winUrl, volume: .55 },
+  pickup: { url: pickupUrl, volume: 1 },
+  landing: { url: landingUrl, volume: .165 },
+  invalid: { url: invalidUrl, volume: 1 },
+  click: { url: clickUrl, volume: .077 },
 }
 
 class Sound {
@@ -68,7 +66,7 @@ class Sound {
     const playBuffer = (buffer: AudioBuffer | null) => {
       if (!buffer || this.muted || generation !== this.generation || context.state === 'closed' || performance.now() - requestedAt > 500) return
       const source = context.createBufferSource(), gain = context.createGain()
-      source.buffer = buffer; source.playbackRate.value = rate; gain.gain.value = effects[effect].volume * .22
+      source.buffer = buffer; source.playbackRate.value = rate; gain.gain.value = effects[effect].volume
       source.connect(gain); gain.connect(master)
       this.active.add(source)
       source.onended = () => { this.active.delete(source); source.disconnect(); gain.disconnect() }
@@ -101,6 +99,6 @@ class Sound {
   click() { this.play('click') }
   // Keep the existing cone-completion chime unchanged.
   complete() { this.tone(660, 880, .18); this.tone(880, 1100, .22, .12) }
-  win() { this.play('win') }
+  win() { [523, 659, 784, 1047].forEach((note, i) => this.tone(note, note * 1.02, .25, i * .12)) }
 }
 export const sound = new Sound()
