@@ -1,4 +1,4 @@
-import { Board, CAPACITY, copyBoard, flavorCount, Snapshot } from './board.js'
+import { Board, CAPACITY, copyBoard, Snapshot } from './board.js'
 import { generateLevel } from './generator.js'
 
 export const STORAGE_KEY = 'scoop-sort-save-v1'
@@ -28,7 +28,9 @@ export function loadSave(): Save | null {
     if (!data || typeof data !== 'object') return null
     const s = data as Save
     if (s.version !== 1 || !integer(s.level) || s.level < 1 || !integer(s.moves) || !integer(s.totalScoopsServed) || !integer(s.levelServed) || typeof s.muted !== 'boolean' || typeof s.tutorialSeen !== 'boolean' || (s.showPossibleMoves !== undefined && typeof s.showPossibleMoves !== 'boolean') || !Array.isArray(s.history)) return null
-    const count = flavorCount(s.level)
+    if (!Array.isArray(s.initialBoard)) return null
+    const count = s.initialBoard.length - 2
+    if (count < 3 || count > 12) return null
     if (!validBoard(s.board, count) || !validBoard(s.initialBoard, count) || !s.history.every(item => item && integer(item.moves) && integer(item.levelServed) && integer(item.totalScoopsServed) && validBoard(item.board, count))) return null
     return { ...s, showPossibleMoves: s.showPossibleMoves ?? true }
   } catch { return null }

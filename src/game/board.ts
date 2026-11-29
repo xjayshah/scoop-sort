@@ -5,7 +5,15 @@ export type Move = { from: number; to: number }
 export type Snapshot = { board: Board; moves: number; levelServed: number; totalScoopsServed: number }
 
 export const copyBoard = (board: Board): Board => board.map(cone => [...cone])
-export const flavorCount = (level: number) => Math.min(12, 3 + Math.ceil((level - 1) / 2))
+/** The upper end of the difficulty pool grows gradually, rather than reaching Master immediately. */
+export const maxFlavorCount = (level: number) => Math.min(12, 3 + Math.floor(Math.max(0, level - 1) / 20))
+/** Bias toward the easier end of the unlocked pool, with a gentler bias later on. */
+export function chooseFlavorCount(level: number, random: () => number = Math.random): number {
+  const max = maxFlavorCount(level)
+  if (max === 3) return 3
+  const exponent = 2.4 - 1.2 * Math.min(1, Math.max(0, level - 1) / 240)
+  return Math.min(max, 3 + Math.floor(Math.pow(random(), exponent) * (max - 2)))
+}
 export const difficulty = (count: number) => count <= 4 ? 'Sunny' : count <= 6 ? 'Classic' : count <= 8 ? 'Tricky' : count <= 10 ? 'Expert' : 'Master'
 export const topRun = (cone: Flavor[]) => {
   if (!cone.length) return 0

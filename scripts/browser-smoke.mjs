@@ -22,7 +22,15 @@ try {
   const page = await context.newPage()
   await page.addInitScript(() => {
     window.__plopNoiseStarts = 0
+    window.__wetFilters = 0
     const start = AudioBufferSourceNode.prototype.start
+    const createFilter = AudioContext.prototype.createBiquadFilter
+    AudioContext.prototype.createBiquadFilter = function (...args) {
+      const filter = createFilter.apply(this, args)
+      const startFrequency = filter.frequency.exponentialRampToValueAtTime.bind(filter.frequency)
+      filter.frequency.exponentialRampToValueAtTime = (...values) => { if (filter.type === 'bandpass') window.__wetFilters++; return startFrequency(...values) }
+      return filter
+    }
     AudioBufferSourceNode.prototype.start = function (...args) {
       window.__plopNoiseStarts++
       return start.apply(this, args)
@@ -32,6 +40,8 @@ try {
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(origin)
   await page.getByRole('heading', { name: /a little scoop/i }).waitFor()
+  assert.equal(await page.locator('.menu-cherry').evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(38, 25, 26)', 'menu cherry should have a dark outline')
+  assert.equal(await page.locator('.menu-sparkle-three svg').count(), 1, 'green menu sparkle should use an SVG instead of an emoji glyph')
   assert.match(await page.locator('.app-shell').evaluate(el => getComputedStyle(el).backgroundImage), /^repeating-linear-gradient\(90deg/, 'page should have vertical stripes')
   assert.equal(await page.locator('.menu-panel').evaluate(el => getComputedStyle(el).backgroundImage), 'none', 'menu should not introduce a separate background')
   assert.equal(await page.locator('[data-cone]').count(), 0, 'game should not appear before starting')
@@ -190,6 +200,7 @@ try {
   assert.equal(afterMove.tutorialSeen, true)
   assert.equal(afterMove.showPossibleMoves, false, 'moves must remain legal with hints disabled')
   assert.ok(await page.evaluate(() => window.__plopNoiseStarts > 0), 'landing should trigger the synthesized plop noise')
+  assert.ok(await page.evaluate(() => window.__wetFilters > 0), 'landing should use the wet filtered-noise sound')
   await page.getByRole('button', { name: 'Main Menu' }).click()
   assert.deepEqual((await readSave()).board, afterMove.board, 'returning to menu must preserve the board')
   await page.getByRole('button', { name: 'New Game' }).click()
@@ -219,12 +230,60 @@ try {
   await page.getByRole('button', { name: 'Restart' }).click()
   assert.deepEqual((await readSave()).board, initial.initialBoard)
 
+  // A second move can begin before the first flight lands, even from its destination.
+  const rapidBoard = [[0, 1], [1], [0, 0, 0], [1, 1], [2, 2, 2, 2]]
+  const rapidFixture = { ...initial, board: rapidBoard, initialBoard: rapidBoard, moves: 0, history: [], levelServed: 0, totalScoopsServed: 0, muted: true, showPossibleMoves: false }
+  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), rapidFixture)
+  await page.reload()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.locator('[data-cone="0"]').click()
+  await page.locator('[data-cone="1"]').click()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).moves === 1)
+  assert.equal(await page.locator('.flying-scooper').count(), 1, 'first move should still be animating')
+  await page.locator('[data-cone="1"]').click()
+  assert.equal(await page.locator('[data-cone="1"].selected').count(), 1, 'next source should be selectable during flight')
+  await page.locator('[data-cone="3"]').click()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).moves === 2)
+  const rapidResult = await readSave()
+  assert.deepEqual(rapidResult.board, [[0], [], [0, 0, 0], [1, 1, 1, 1], [2, 2, 2, 2]])
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).moves === 1)
+  assert.deepEqual((await readSave()).board, [[0], [1, 1], [0, 0, 0], [1, 1], [2, 2, 2, 2]], 'undo should work during flight')
+  await page.waitForTimeout(700)
+  assert.equal(await page.locator('.flying-scoop, .flying-scooper').count(), 0, 'interrupted animations must be cleaned up')
+  assert.equal(await page.locator('[data-cone] .scoop').evaluateAll(scoops => scoops.filter(scoop => getComputedStyle(scoop).visibility !== 'visible').length), 0, 'no scoop should remain hidden after interruption')
+  await page.locator('[data-cone="1"]').click()
+  await page.locator('[data-cone="3"]').click()
+  await page.getByRole('button', { name: 'Restart' }).click()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).moves === 0)
+  assert.deepEqual((await readSave()).board, rapidBoard, 'restart should work during flight')
+  // Exercise immediate taps before the next animation frame, including the previous target.
+  await page.evaluate(async () => {
+    const click = index => document.querySelector(`[data-cone="${index}"]`).click()
+    click(0); await new Promise(resolve => setTimeout(resolve, 0)); click(1)
+    await new Promise(resolve => setTimeout(resolve, 0)); click(1)
+    await new Promise(resolve => setTimeout(resolve, 0)); click(3)
+  })
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).moves === 2)
+  assert.deepEqual((await readSave()).board, rapidResult.board, 'rapid taps must apply both moves to the current board')
+  await page.waitForTimeout(700)
+  assert.equal(await page.locator('[data-cone] .scoop').evaluateAll(scoops => scoops.filter(scoop => getComputedStyle(scoop).visibility !== 'visible').length), 0, 'rapid chained moves must reveal all scoops')
+  // A finishing move should show the win only after landing, or immediately when undone.
+  await page.locator('[data-cone="0"]').click()
+  await page.locator('[data-cone="2"]').click()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('scoop-sort-save-v1')).moves === 2)
+  await page.waitForTimeout(700)
+  assert.equal(await page.locator('.modal').count(), 0, 'undoing a winning flight must not show a stale win overlay')
+  assert.deepEqual((await readSave()).board, rapidResult.board)
+
   const restarted = await readSave()
   const split = [[0, 0], [0, 0], [1, 1, 1, 1], [2, 2, 2, 2], []]
   const fixture = { ...restarted, board: split, initialBoard: split, moves: 0, history: [], levelServed: 0, totalScoopsServed: 0 }
   await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), fixture)
   await page.reload()
   await page.getByRole('button', { name: 'Continue' }).click()
+  assert.equal(await page.locator('.cherry').first().evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(38, 25, 26)', 'served cherry should have a dark outline')
   assert.equal(await page.locator('.modal').count(), 0, 'split flavours must not count as a win')
   const emptyOpening = page.locator('[data-cone="4"] .cone-opening')
   assert.equal(await emptyOpening.isVisible(), true, 'empty cone opening must be visible')
@@ -248,7 +307,38 @@ try {
   await page.getByRole('button', { name: /next level/i }).click()
   assert.equal((await readSave()).level, 2)
   assert.equal((await readSave()).showPossibleMoves, false, 'hint preference should persist into the next level')
-  assert.equal(await page.locator('[data-cone]').count(), 6)
+  assert.equal(await page.locator('[data-cone]').count(), 5)
+  assert.match(await page.locator('.difficulty').innerText(), /Sunny/, 'early levels should stay easy')
+
+  // With two spare cones, a valid board always has a legal move: exercise the
+  // defensive deadlock UI by intercepting only its move-availability query.
+  await page.evaluate(() => {
+    window.__nativeSome = Array.prototype.some
+    Array.prototype.some = function (...args) {
+      if (this.length === 5 && this.every(item => Array.isArray(item)) && args[0].length === 2) return false
+      return window.__nativeSome.apply(this, args)
+    }
+  })
+  await page.getByRole('button', { name: 'Main Menu' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('heading', { name: 'No moves left' }).waitFor()
+  const stuckBoard = (await readSave()).board
+  await page.getByRole('button', { name: 'View board' }).click()
+  assert.equal(await page.getByRole('dialog').count(), 0)
+  assert.equal(await page.locator('[data-cone]').count(), 5)
+  const noticeLayout = await page.evaluate(() => {
+    const notice = document.querySelector('.stuck-notice').getBoundingClientRect()
+    const board = document.querySelector('.board-area').getBoundingClientRect()
+    return { noticeBottom: notice.bottom, boardTop: board.top }
+  })
+  assert.ok(noticeLayout.noticeBottom <= noticeLayout.boardTop, 'collapsed notice should not cover the board')
+  assert.deepEqual((await readSave()).board, stuckBoard)
+  await page.getByRole('button', { name: 'Show no moves left options' }).click()
+  await page.getByRole('heading', { name: 'No moves left' }).waitFor()
+  await page.getByRole('button', { name: 'View board' }).click()
+  await page.getByRole('button', { name: 'Restart' }).click()
+  assert.equal(await page.getByRole('button', { name: 'Show no moves left options' }).count(), 0, 'restart clears collapsed state')
+  await page.evaluate(() => { Array.prototype.some = window.__nativeSome })
 
   const generated = generateLevel(1)
   let nearWin = generated.board
@@ -267,11 +357,13 @@ try {
   await page.locator(`[data-cone="${last.to}"]`).click()
   await page.getByRole('heading', { name: 'Level 1 cleared!' }).waitFor()
 
-  const large = generateLevel(18).board
-  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, level: 18, board: large, initialBoard: large })
+  let firstDifficultyRoll = true
+  const large = generateLevel(500, () => { if (firstDifficultyRoll) { firstDifficultyRoll = false; return .999 } return Math.random() }).board
+  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, level: 200, board: large, initialBoard: large })
   await page.reload()
   await page.getByRole('button', { name: 'Continue' }).click()
   assert.equal(await page.locator('[data-cone]').count(), 14)
+  assert.match(await page.locator('.difficulty').innerText(), /Master/, 'difficulty should match the stored board')
   const fits = await page.locator('[data-cone]').evaluateAll(cones => cones.every(cone => {
     const r = cone.getBoundingClientRect()
     return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && r.width >= 44 && r.height >= 44
@@ -321,6 +413,12 @@ try {
   assert.equal(await page.locator('[data-cone]').count(), 14)
   assert.equal((await readSave()).muted, true)
   assert.equal((await readSave()).showPossibleMoves, false, 'hint preference must persist offline')
+  const easyLate = generateLevel(1).board
+  await page.evaluate(save => localStorage.setItem('scoop-sort-save-v1', JSON.stringify(save)), { ...fixture, level: 500, board: easyLate, initialBoard: easyLate })
+  await page.reload()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  assert.equal(await page.locator('[data-cone]').count(), 5, 'late levels can contain easier boards')
+  assert.match(await page.locator('.difficulty').innerText(), /Sunny/, 'late-level difficulty must follow the saved layout')
   await page.getByRole('button', { name: 'Main Menu' }).click()
   await page.getByRole('button', { name: 'New Game' }).click()
   await page.getByRole('button', { name: /start new game/i }).click()

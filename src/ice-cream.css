@@ -38,6 +38,7 @@
 .menu-scoop-middle { z-index: 6; }
 .menu-scoop-top { z-index: 7; }
 .menu-cherry { z-index: 8; }
+.cherry, .menu-cherry { border: max(1.5px, calc(var(--scoop-size) * .035)) solid #26191a; }
 .menu-art .menu-scoop-bottom { bottom: 26%; }
 .menu-art .menu-scoop-middle { bottom: 40%; }
 .menu-art .menu-scoop-top { bottom: 54%; }

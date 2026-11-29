@@ -34,35 +34,38 @@ class Sound {
     const now = context.currentTime
     const pitch = 1 + index * .055
 
-    // A soft, rounded pitch drop gives the scoop its weight.
+    // A short low thump gives the scoop weight without a rubbery electronic tone.
     const body = context.createOscillator(), bodyGain = context.createGain()
     body.type = 'sine'
-    body.frequency.setValueAtTime(510 * pitch, now)
-    body.frequency.exponentialRampToValueAtTime(155 * pitch, now + .105)
+    body.frequency.setValueAtTime(245 * pitch, now)
+    body.frequency.exponentialRampToValueAtTime(105 * pitch, now + .11)
     bodyGain.gain.setValueAtTime(.0001, now)
-    bodyGain.gain.exponentialRampToValueAtTime(.85, now + .008)
-    bodyGain.gain.exponentialRampToValueAtTime(.0001, now + .17)
+    bodyGain.gain.exponentialRampToValueAtTime(.46, now + .012)
+    bodyGain.gain.exponentialRampToValueAtTime(.0001, now + .16)
     body.connect(bodyGain); bodyGain.connect(master)
-    body.start(now); body.stop(now + .18)
+    body.start(now); body.stop(now + .17)
 
-    // A short filtered noise puff and a little bubbly overtone add a creamy pop.
-    const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * .055), context.sampleRate)
+    // Moving filtered noise creates a soft, damp scoop-and-release texture.
+    const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * .16), context.sampleRate)
     const samples = buffer.getChannelData(0)
-    for (let i = 0; i < samples.length; i++) samples[i] = (Math.random() * 2 - 1) * (1 - i / samples.length)
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1
     const noise = context.createBufferSource(), filter = context.createBiquadFilter(), noiseGain = context.createGain()
-    noise.buffer = buffer; filter.type = 'lowpass'; filter.frequency.value = 1100 * pitch
-    noiseGain.gain.setValueAtTime(.22, now); noiseGain.gain.exponentialRampToValueAtTime(.0001, now + .055)
+    noise.buffer = buffer; filter.type = 'bandpass'; filter.Q.value = .8
+    filter.frequency.setValueAtTime(1250 * pitch, now); filter.frequency.exponentialRampToValueAtTime(420 * pitch, now + .15)
+    noiseGain.gain.setValueAtTime(.0001, now); noiseGain.gain.exponentialRampToValueAtTime(.55, now + .015)
+    noiseGain.gain.exponentialRampToValueAtTime(.12, now + .065); noiseGain.gain.exponentialRampToValueAtTime(.0001, now + .16)
     noise.connect(filter); filter.connect(noiseGain); noiseGain.connect(master)
-    noise.start(now); noise.stop(now + .06)
+    noise.start(now); noise.stop(now + .16)
 
+    // A quiet, rising bubble completes the wet release.
     const bubble = context.createOscillator(), bubbleGain = context.createGain()
-    bubble.type = 'sine'; bubble.frequency.setValueAtTime(780 * pitch, now + .012)
-    bubble.frequency.exponentialRampToValueAtTime(460 * pitch, now + .075)
-    bubbleGain.gain.setValueAtTime(.0001, now + .012)
-    bubbleGain.gain.exponentialRampToValueAtTime(.14, now + .02)
-    bubbleGain.gain.exponentialRampToValueAtTime(.0001, now + .09)
+    bubble.type = 'sine'; bubble.frequency.setValueAtTime(300 * pitch, now + .035)
+    bubble.frequency.exponentialRampToValueAtTime(510 * pitch, now + .09)
+    bubbleGain.gain.setValueAtTime(.0001, now + .035)
+    bubbleGain.gain.exponentialRampToValueAtTime(.12, now + .048)
+    bubbleGain.gain.exponentialRampToValueAtTime(.0001, now + .115)
     bubble.connect(bubbleGain); bubbleGain.connect(master)
-    bubble.start(now + .012); bubble.stop(now + .1)
+    bubble.start(now + .035); bubble.stop(now + .12)
   }
   invalid() { this.tone(180, 95, .16, 0, 'triangle') }
   click() { this.tone(580, 420, .06) }

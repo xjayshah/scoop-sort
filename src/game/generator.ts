@@ -1,4 +1,4 @@
-import { Board, CAPACITY, copyBoard, flavorCount, isCompleteCone, isWon, Move, move, topRun } from './board.js'
+import { Board, CAPACITY, chooseFlavorCount, copyBoard, isCompleteCone, isWon, Move, move, topRun } from './board.js'
 
 type Candidate = { board: Board; inverse: Move }
 const sameBoard = (a: Board, b: Board) => a.every((cone, i) => cone.length === b[i].length && cone.every((flavor, j) => flavor === b[i][j]))
@@ -6,8 +6,8 @@ const score = (board: Board) => board.filter(cone => new Set(cone).size > 1).len
 
 /** Each reverse step is explicitly checked against the actual forward move rule. */
 export function generateLevel(level: number, random: () => number = Math.random): { board: Board; solution: Move[] } {
-  const count = flavorCount(level)
-  const steps = Math.min(260, 40 + count * 14 + level * 2)
+  const count = chooseFlavorCount(level, random)
+  const steps = Math.min(260, 40 + count * 14 + Math.min(level, 80))
   let best: { board: Board; solution: Move[] } | null = null
   let bestScore = -Infinity
   for (let attempt = 0; attempt < 3; attempt++) {
