@@ -5,6 +5,8 @@ import { FLAVORS } from './flavors'
 import { Particles } from './particles'
 import { sound } from './sound'
 import { InstallChip } from './pwa/PwaProvider'
+import { parseCode, type ParseResult } from './game/transfer'
+import { BACKUP_KEY, TransferModal } from './transfer/TransferModal'
 
 type IconName = 'sound' | 'mute' | 'undo' | 'restart' | 'sparkle' | 'home'
 function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
@@ -49,6 +51,13 @@ function Scooper({ className = '' }: { className?: string }) {
   </svg>
 }
 
+const launchImport = (() => {
+  const hash = window.location.hash
+  if (!hash.startsWith('#import=')) return undefined
+  history.replaceState(null, '', location.pathname + location.search)
+  return parseCode(`${location.origin}${location.pathname}${hash}`)
+})()
+
 export default function App() {
   const [save, setSave] = useState<Save>(() => loadSave() ?? freshSave())
   const [playing, setPlaying] = useState(false)
@@ -62,6 +71,8 @@ export default function App() {
   const [toast, setToast] = useState<{ flavor: number; fading: boolean } | null>(null)
   const toastTimers = useRef<number[]>([])
   const [showCredits, setShowCredits] = useState(false)
+  const [showTransfer, setShowTransfer] = useState(launchImport !== undefined)
+  const [transferInitial, setTransferInitial] = useState<ParseResult | undefined>(launchImport)
   const [announcement, setAnnouncement] = useState('')
   const [size, setSize] = useState({ columns: 5, scoop: 68 })
   const boardRef = useRef<HTMLDivElement>(null)
@@ -89,8 +100,19 @@ export default function App() {
     toastTimers.current.forEach(clearTimeout); toastTimers.current = []; servingGeneration.current++
     setToast(null)
   }
-
   useEffect(() => { storeSave(save); sound.setMuted(save.muted) }, [save])
+  useEffect(() => {
+    const importHash = (hash = window.location.hash) => {
+      if (!hash.startsWith('#import=')) return
+      history.replaceState(null, '', location.pathname + location.search)
+      cleanup(); setSelected(null); setShaking(null); setToast(null); setStuckCollapsed(false)
+      setTransferInitial(parseCode(`${location.origin}${location.pathname}${hash}`))
+      setShowCredits(false); setConfirmNewGame(false); setPlaying(false); setShowTransfer(true)
+    }
+    const onHashChange = () => importHash()
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [cleanup])
   useEffect(() => {
     if (!canvasRef.current) return
     const instance = new Particles(canvasRef.current); particles.current = instance
@@ -123,6 +145,17 @@ export default function App() {
   }, [save.board.length, playing])
 
   const buttonAction = () => { sound.unlock(); sound.click() }
+  const applyTransfer = (incoming: Save) => {
+    try {
+      const backup = JSON.stringify({ backedUpAt: Date.now(), save })
+      localStorage.setItem(BACKUP_KEY, backup)
+      if (localStorage.getItem(BACKUP_KEY) !== backup) return false
+    } catch { return false }
+    if (!storeSave(incoming)) return false
+    cleanup(); setSelected(null); setShaking(null); setToast(null); setStuckCollapsed(false); setPlaying(false); setSave(incoming)
+    setAnnouncement(`Progress imported. Level ${incoming.level} ready.`)
+    return true
+  }
   const startNewGame = () => {
     buttonAction(); cleanup(); setSelected(null); setShaking(null); setToast(null); setConfirmNewGame(false); setStuckCollapsed(false)
     setSave(s => ({ ...freshSave(), muted: s.muted, tutorialSeen: s.tutorialSeen, showPossibleMoves: s.showPossibleMoves }))
@@ -269,7 +302,7 @@ export default function App() {
       <div className="menu-art" aria-hidden="true"><span className="menu-sparkle menu-sparkle-one">✦</span><span className="menu-sparkle menu-sparkle-two">✧</span><span className="menu-sparkle menu-sparkle-three"><Icon name="sparkle" size={26}/></span><div className="menu-cone"><span className="menu-waffle"/><Scoop flavor={2} className="menu-scoop menu-scoop-bottom"/><Scoop flavor={3} className="menu-scoop menu-scoop-middle"/><Scoop flavor={0} className="menu-scoop menu-scoop-top"/><Cherry className="menu-cherry"/></div></div>
       <div className="menu-copy"><span className="menu-pill">YOUR HAPPY LITTLE PUZZLE</span><h1>A little scoop<br/>of <em>happiness.</em></h1><p>Sort the scoops, make perfect cones, and enjoy a little moment just for you.</p></div>
       <div className="menu-actions"><button className="primary-button menu-play" onClick={() => { buttonAction(); setPlaying(true); setAnnouncement(`Level ${save.level} ready.`) }}>Continue <span>→</span></button><button className="menu-new-game" onClick={() => { if (save.moves > 0 || save.level > 1 || won) { buttonAction(); setConfirmNewGame(true) } else startNewGame() }}>New Game</button></div>
-      <div className="menu-how"><div>Pick a cone</div><b>→</b><div>Match scoops</div><b>→</b><div>Make a cone!</div></div><button className="credits-toggle" onClick={() => { buttonAction(); setShowCredits(true) }}>Sound credits</button>
+      <div className="menu-how"><div>Pick a cone</div><b>→</b><div>Match scoops</div><b>→</b><div>Make a cone!</div></div><div className="menu-utilities"><button className="credits-toggle" onClick={() => { buttonAction(); setShowCredits(true) }}>Sound credits</button><button className="credits-toggle" onClick={() => { buttonAction(); setTransferInitial(undefined); setShowTransfer(true) }}>Transfer progress</button></div>
     </section> : <section className="game-panel" aria-label="Scoop Sort game">
       <div className="panel-top"><div><div className="eyebrow"><span className="eyebrow-star">✦</span> THE SCOOP SHOP <span className="eyebrow-star">✦</span></div><h1>Let’s get <em>sorting!</em></h1><p className="intro">Step up to the counter and serve something sweet.</p></div><div className="counter-stamp" aria-hidden="true"><span>FRESH</span><strong>✦</strong><span>SCOOPS</span></div></div>
       <div className="board-heading"><div><span className="heading-sparkle">✦</span> YOUR CONES <span className="heading-sparkle">✦</span></div><span>Sort scoops by flavour</span></div>
@@ -299,6 +332,7 @@ export default function App() {
     {playing && (won || (deadlocked && !stuckCollapsed)) && !locked && <div className="overlay"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="level-dialog-title"><div className="modal-decoration">{won ? '🍨' : '🍦'}</div><div className="eyebrow">{won ? 'SWEET SUCCESS' : 'A LITTLE STUCK?'}</div><h2 id="level-dialog-title">{won ? `Level ${save.level} cleared!` : 'No moves left'}</h2><p>{won ? 'You made every scoop look so good.' : 'No worries! Undo a move or give this level another go.'}</p>{won && <div className="modal-stats"><div><strong>{save.moves}</strong><span>MOVES</span></div><div><strong>{save.levelServed}</strong><span>SCOOPS THIS LEVEL</span></div><div><strong>{save.totalScoopsServed}</strong><span>TOTAL SERVED</span></div></div>}<button className="primary-button" onClick={won ? nextLevel : undo} disabled={!won && !save.history.length}>{won ? 'Next Level' : 'Undo move'} <span>→</span></button><div className="modal-links"><button className="primary-button" onClick={() => restart()}>{won ? 'Replay this level' : 'Restart level'}</button><button className="primary-button" onClick={mainMenu}>Main Menu</button></div>{deadlocked && <button className="secondary-button" onClick={() => { buttonAction(); setStuckCollapsed(true); setAnnouncement('No moves left. Board visible; use Undo or Restart to continue.') }}>View board</button>}</div></div>}
     {!playing && confirmNewGame && <div className="overlay"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="new-game-title"><div className="modal-decoration">🍦</div><div className="eyebrow">A FRESH START</div><h2 id="new-game-title">Start a new game?</h2><p>Your current level and scoops served will be reset. Your sound and move hint settings will stay the same.</p><button className="primary-button" onClick={startNewGame}>Start New Game <span>→</span></button><button className="secondary-button" onClick={() => { buttonAction(); setConfirmNewGame(false) }}>Keep my game</button></div></div>}
     {!playing && showCredits && <div className="overlay"><div className="modal credits-modal" role="dialog" aria-modal="true" aria-labelledby="credits-title"><h2 id="credits-title">Sound credits</h2><p>Sound effects are adapted from the following recordings:</p><ul><li><a href="https://freesound.org/people/Debsound/sounds/320549/" target="_blank" rel="noreferrer">“Pop 19.wav” by Debsound</a> · <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noreferrer">CC BY-NC 4.0</a></li><li><a href="https://freesound.org/people/heyheytheree/sounds/871919/" target="_blank" rel="noreferrer">“Error buzz” by heyheytheree</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a></li><li><a href="https://freesound.org/people/edschaefer/sounds/341868/" target="_blank" rel="noreferrer">“plop.wav” by edschaefer</a> · CC0</li><li>Interface click by <a href="https://kenney.nl/assets/interface-sounds" target="_blank" rel="noreferrer">Kenney</a> · CC0</li></ul><p>All recordings were transcoded to mono MP3; pickup and error sounds were amplified and limited. Debsound’s recording is used with separate commercial permission, as stated by the project owner.</p><button className="primary-button" onClick={() => { buttonAction(); setShowCredits(false) }}>Close</button></div></div>}
+    {!playing && showTransfer && <TransferModal save={save} initial={transferInitial} onClose={() => { setShowTransfer(false); setTransferInitial(undefined) }} onApply={applyTransfer} onClick={buttonAction} onInvalid={() => { sound.unlock(); sound.invalid() }} />}
     <canvas ref={canvasRef} className="particle-canvas" aria-hidden="true"/><div className="sr-only" aria-live="polite">{announcement}</div>
   </main>
 }

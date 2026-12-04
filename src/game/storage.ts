@@ -20,11 +20,8 @@ export function freshSave(level = 1, previous?: Save): Save {
   const board = generateLevel(level).board
   return { version: 1, level, board, initialBoard: copyBoard(board), moves: 0, history: [], totalScoopsServed: previous?.totalScoopsServed ?? 0, muted: previous?.muted ?? false, tutorialSeen: previous?.tutorialSeen ?? false, levelServed: 0, showPossibleMoves: previous?.showPossibleMoves ?? true }
 }
-export function loadSave(): Save | null {
+export function validateSave(data: unknown): Save | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return null
-    const data: unknown = JSON.parse(raw)
     if (!data || typeof data !== 'object') return null
     const s = data as Save
     if (s.version !== 1 || !integer(s.level) || s.level < 1 || !integer(s.moves) || !integer(s.totalScoopsServed) || !integer(s.levelServed) || typeof s.muted !== 'boolean' || typeof s.tutorialSeen !== 'boolean' || (s.showPossibleMoves !== undefined && typeof s.showPossibleMoves !== 'boolean') || !Array.isArray(s.history)) return null
@@ -35,6 +32,12 @@ export function loadSave(): Save | null {
     return { ...s, showPossibleMoves: s.showPossibleMoves ?? true }
   } catch { return null }
 }
-export function storeSave(save: Save) {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(save)) } catch { /* Storage may be unavailable or full. */ }
+export function loadSave(): Save | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    return raw ? validateSave(JSON.parse(raw) as unknown) : null
+  } catch { return null }
+}
+export function storeSave(save: Save): boolean {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(save)); return true } catch { return false }
 }

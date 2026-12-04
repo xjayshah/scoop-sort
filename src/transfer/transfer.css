@@ -1,0 +1,21 @@
+.transfer-overlay { z-index: 60; }
+.transfer-modal { width: min(100%, 520px); max-height: min(90dvh, 850px); overflow-y: auto; overscroll-behavior: contain; text-align: center; }
+.transfer-modal .modal-decoration { font-size: 38px; margin-bottom: 2px; }
+.transfer-section { border-top: 1px dashed #e8c8ae; padding-top: 12px; margin-top: 14px; }
+.transfer-modal h3 { font: 800 21px/1 'Baloo 2', system-ui, sans-serif; color: #6d4038; margin: 8px 0; }
+.transfer-modal p { margin: 8px 0; }
+.transfer-qr { display: block; width: min(100%, 280px); height: auto; margin: 10px auto; border: 6px solid #fff; border-radius: 12px; }
+.transfer-text { display: block; width: 100%; min-height: 86px; resize: vertical; border: 1px solid #d9b49f; border-radius: 10px; background: #fffdf7; color: #4a2c2a; padding: 10px; font: 12px/1.4 ui-monospace, monospace; user-select: text; overflow-wrap: anywhere; }
+.transfer-link { min-height: 54px; }
+.transfer-text:focus-visible { outline: 3px solid #a75b78; outline-offset: 2px; }
+.transfer-section label { display: block; text-align: left; color: #936b59; font-size: 12px; font-weight: 900; margin: 8px 0 5px; }
+.transfer-row { display: flex; gap: 10px; margin-top: 12px; }
+.transfer-row .primary-button { flex: 1; min-width: 0; }
+.transfer-details { text-align: left; color: #815849; font-size: 12px; font-weight: 900; margin: 14px 0 8px; }
+.transfer-details summary { cursor: pointer; padding: 8px 0; }
+.transfer-inline-button { margin: 10px 0 4px; }
+.transfer-error { color: #a52f44 !important; font-weight: 900 !important; }
+.transfer-summary { color: #6d4038 !important; font-weight: 900 !important; }
+.transfer-warning { color: #a52f44 !important; font-weight: 900 !important; }
+.transfer-close { margin-top: 18px; }
+@media (max-height: 600px) { .transfer-modal { padding: 18px; } .transfer-modal .modal-decoration { font-size: 28px; } }

@@ -14,6 +14,14 @@ To install it for quick access:
 
 The browser decides whether to offer installation. Other modern browsers can still play the game even if they do not support installation. Game progress is stored on that device in the same browser or installed app; it is not synced between devices, and clearing site data removes it.
 
+## Move your progress to any device
+
+On **device A**, open **Main Menu → Transfer progress**. On **device B**, scan the QR code with its camera, or send the link using any messenger or email. Review the preview and confirm the import; nothing is replaced automatically. Links and QR codes carry the level, board, totals and preferences, but not undo history.
+
+To transfer with undo history—or completely offline—open **Full code**, copy it, and paste it into **Main Menu → Transfer progress → Receive** on device B. The QR/link path needs the receiving device to have opened the app online once; the paste-code path works offline in an already available installed app. No account or transfer server is used. Your previous local progress is backed up once and can be restored from the transfer screen.
+
+On iPhone and iPad, Safari and the home-screen app can keep separate storage. A scanned link may open Safari: if you play in the installed app, copy the code shown in the preview and paste it into the installed app instead. Clearing site data removes progress and the backup.
+
 ### Run on your own computer
 
 Install [Node.js](https://nodejs.org/) 20.19 or newer, clone the repository, and run:
