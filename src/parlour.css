@@ -127,7 +127,7 @@
 .flying-scooper { position: fixed; z-index: 40; pointer-events: none; }
 .cone-button { touch-action: none; }
 .drag-scoop, .drag-utensil { will-change: transform; pointer-events: none; }
-.drag-scoop { filter: drop-shadow(0 7px 5px #603e3b66); }
+.drag-scoop { transition: none; filter: drop-shadow(0 7px 5px #603e3b66); }
 .ghost-scoop { opacity: .35; pointer-events: none; }
 .cone-button.drop-hover .cone-rim { filter: drop-shadow(0 0 8px #ec879d); }
 .cone-button.drop-hover .cone-art { transform: translateY(-4px); }

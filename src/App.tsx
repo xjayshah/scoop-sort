@@ -318,7 +318,10 @@ export default function App() {
           utensil.style.left = `${scooperRect.left + sourceShapeRect.left + sourceShapeRect.width / 2 - (bowlRect.left + bowlRect.width / 2)}px`
           utensil.style.top = `${scooperRect.top + sourceShapeRect.bottom - bowlRect.top}px`
         }
-        utensil.animate([{ transform: 'translate(0, 0)' }, { transform: `translate(${dx / 2}px, ${dy / 2 - 45}px)`, offset: .5 }, { transform: `translate(${dx}px, ${dy}px)` }], { duration: 330, easing: 'ease-in-out', fill: 'forwards' })
+        if (carried) utensil.style.transformOrigin = `${sourceRects[0].left + sourceRects[0].width / 2 - scooperRect.left}px ${sourceRects[0].top + sourceRects[0].height / 2 - scooperRect.top}px`
+        utensil.animate(carried
+          ? [{ transform: 'translate(0, 0) scale(1)' }, { transform: `translate(${dx / 2}px, ${dy / 2 - 45}px) scale(1.08)`, offset: .5 }, { transform: `translate(${dx}px, ${dy}px) scale(1)` }]
+          : [{ transform: 'translate(0, 0)' }, { transform: `translate(${dx / 2}px, ${dy / 2 - 45}px)`, offset: .5 }, { transform: `translate(${dx}px, ${dy}px)` }], { duration: 330, easing: 'ease-in-out', fill: 'forwards' })
         schedule(() => utensil.remove(), 350)
       }
       sourceRects.forEach((rect, i) => {
@@ -386,7 +389,8 @@ export default function App() {
       const ty = el === current.utensil && bottomRect ? rects[0].top - bottomRect.top : dy
       const transform = getComputedStyle(el).transform
       el.style.willChange = 'auto'
-      el.animate([{ transform }, { transform: `translate(${tx}px, ${ty}px) ${transform === 'none' ? '' : transform} scale(.9434)` }], { duration: 300, delay: (elements.length - 1 - Math.min(i, elements.length - 1)) * 30, easing: 'cubic-bezier(.22, 1.4, .36, 1)', fill: 'forwards' })
+      const delay = el === current.utensil ? (elements.length - 1) * 30 : (elements.length - 1 - i) * 30
+      el.animate([{ transform }, { transform: `translate(${tx}px, ${ty}px) ${transform === 'none' ? '' : transform} scale(.9434)` }], { duration: 300, delay, easing: 'cubic-bezier(.22, 1.4, .36, 1)', fill: 'forwards' })
     })
     schedule(() => { if (!all.some(el => returning.current.includes(el))) return; all.forEach(el => el.remove()); returning.current = returning.current.filter(el => !all.includes(el)); if (returningFinish.current === onFinish) returningFinish.current = null; onFinish?.() }, 300 + Math.max(0, elements.length - 1) * 30)
   }
@@ -435,7 +439,10 @@ export default function App() {
     const utensil = document.createElement('span')
     utensil.className = 'flying-scooper drag-utensil'
     const utensilWidth = first.width * 1.7, utensilHeight = first.width * .55
-    const shape = current.elements[0].querySelector<SVGPathElement>('.scoop-shape')?.getBoundingClientRect()
+    // Measure the untransformed clone rather than a source scoop that may still
+    // be mid-selection animation. Both pieces rotate and scale about this same
+    // viewport point, so the bowl remains attached as the stack tilts.
+    const shape = current.scoops[0].querySelector<SVGPathElement>('.scoop-shape')?.getBoundingClientRect()
     const shapeCenter = shape ? shape.left + shape.width / 2 : first.left + first.width / 2
     const shapeBottom = shape?.bottom ?? first.bottom
     utensil.style.cssText = `left:${shapeCenter - utensilWidth * (63.5 / 160)}px;top:${shapeBottom - utensilHeight * (17 / 46)}px;width:${utensilWidth}px;height:${utensilHeight}px;z-index:50`
@@ -443,6 +450,10 @@ export default function App() {
     const template = scooperTemplateRef.current?.firstElementChild
     if (template) { const artwork = template.cloneNode(true) as SVGElement; artwork.classList.remove('selected-scooper'); utensil.appendChild(artwork) }
     document.body.appendChild(utensil); current.utensil = utensil
+    // The scooper has a wider CSS box than the scoop, so give both the same
+    // transform origin in viewport coordinates before the first animation frame.
+    const utensilBox = utensil.getBoundingClientRect()
+    utensil.style.transformOrigin = `${first.left + first.width / 2 - utensilBox.left}px ${first.top + first.height / 2 - utensilBox.top}px`
     setHidden({ cone: current.from, from: save.board[current.from].length - current.scoops.length })
     setDragView({ from: current.from, hover: null }); sound.unlock(); sound.pickup(); navigator.vibrate?.(5)
     setAnnouncement(`Picked up ${current.scoops.length} ${FLAVORS[flavor].name} scoop${current.scoops.length === 1 ? '' : 's'}.`)
